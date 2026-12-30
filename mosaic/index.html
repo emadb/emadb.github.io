@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mosaic</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="wordmark">
+      <span class="wordmark-glyph" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span class="wordmark-text">Mosaic</span>
+    </div>
+    <label class="field-inline">
+      <span class="field-label">Project</span>
+      <input id="project-name" type="text" value="untitled" maxlength="60" spellcheck="false">
+    </label>
+  </header>
+
+  <main class="workspace">
+    <section id="target-zone" class="canvas-zone target-zone" aria-label="Timeline">
+      <canvas id="timeline" aria-label="Waveform, each tile colored by the corpus fragment that fills it"></canvas>
+      <div class="zone-label"><span id="timeline-title">Target</span> <span id="target-name" class="mono"></span></div>
+      <div id="timeline-empty" class="empty-state">
+        <p id="timeline-empty-title">No target loaded.</p>
+        <p id="timeline-empty-hint" class="empty-hint"></p>
+      </div>
+    </section>
+
+    <section id="corpus-zone" class="canvas-zone corpus-zone" aria-label="Corpus map">
+      <canvas id="map" aria-label="Map of corpus fragments, dark to bright and pitched to noisy"></canvas>
+      <div class="zone-label">Corpus <span id="corpus-name" class="mono"></span></div>
+      <span class="axis axis-left">dark</span>
+      <span class="axis axis-right">bright</span>
+      <span class="axis axis-top">noisy</span>
+      <span class="axis axis-bottom">pitched</span>
+      <div id="map-empty" class="empty-state">
+        <p>No corpus loaded.</p>
+        <p class="empty-hint">Drop the sound to build with here: breaking glass, rain, a whole song.<br>Up to 5 minutes; half a minute or more of varied material works best.</p>
+      </div>
+    </section>
+
+    <aside class="inspector" aria-label="Mosaic settings">
+      <div class="segmented" role="radiogroup" aria-label="What drives the mosaic">
+        <label><input id="driver-target" type="radio" name="driver"><span>Follow target</span></label>
+        <label><input id="driver-path" type="radio" name="driver"><span>Follow path</span></label>
+      </div>
+
+      <h2 class="field-group">Fragments</h2>
+      <label class="field-row">
+        <span class="field-name">Cut</span>
+        <select id="method">
+          <option value="grid">Even grid</option>
+          <option value="onset">At attacks</option>
+        </select>
+      </label>
+      <div data-sliders="sizeMs"></div>
+      <label class="check-row"><input id="audition" type="checkbox" checked> Hear fragments on hover</label>
+
+      <div id="fields-target">
+        <h2 class="field-group">What counts as similar</h2>
+        <label class="field-row">
+          <span class="field-name">Compare</span>
+          <select id="compare">
+            <option value="relative">Relative to each sound</option>
+            <option value="absolute">Absolute values</option>
+          </select>
+        </label>
+        <div data-sliders="loudness brightness noisiness pitch timbre"></div>
+        <label class="check-row"><input id="mirror" type="checkbox"> Mirror: answer with the opposite</label>
+      </div>
+
+      <div id="fields-path" hidden>
+        <h2 class="field-group">Path</h2>
+        <p class="hint">Drag across the map to draw. Your timing is kept: linger and the sound lingers.</p>
+        <label class="field-row">
+          <span class="field-name">Duration</span>
+          <input id="path-seconds" class="mono" type="number" min="0.2" max="60" step="0.1">
+          <span class="field-label">s</span>
+        </label>
+        <button id="btn-clear-path" class="btn">Clear path</button>
+      </div>
+
+      <h2 class="field-group">Assembly</h2>
+      <div data-sliders="continuity avoidRepeats"></div>
+      <div id="fields-follow" data-sliders="followLevel followPitch"></div>
+      <div data-sliders="crossfadeMs"></div>
+    </aside>
+  </main>
+
+  <footer class="transport">
+    <button id="btn-open-target" class="btn">Open Target</button>
+    <button id="btn-open-corpus" class="btn">Open Corpus</button>
+    <span class="transport-divider"></span>
+    <button id="btn-play" class="btn btn-primary" title="Space">Play Mosaic</button>
+    <button id="btn-play-target" class="btn">Play Target</button>
+    <button id="btn-stop" class="btn">Stop</button>
+    <label class="check-row"><input id="loop" type="checkbox"> Loop</label>
+    <div id="time-readout" class="time-readout mono">0:00.00</div>
+    <span id="status" class="status" role="status" aria-live="polite"></span>
+    <button id="btn-load" class="btn">Load Project</button>
+    <button id="btn-save" class="btn">Save Project</button>
+    <button id="btn-export" class="btn">Export WAV</button>
+    <input id="file-target" type="file" accept="audio/*,.wav" hidden>
+    <input id="file-corpus" type="file" accept="audio/*,.wav" hidden>
+    <input id="file-project" type="file" accept="application/json,.json" hidden>
+  </footer>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

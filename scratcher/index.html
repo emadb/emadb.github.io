@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Scratcher</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="wordmark">
+      <span class="wordmark-glyph" aria-hidden="true"></span>
+      <span class="wordmark-text">Scratcher</span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section id="canvases" class="canvas-zone loop-zone" aria-label="Loop">
+      <canvas id="loop-canvas" aria-label="Loop waveform with its attacks and the sound being scratched"></canvas>
+      <div id="loop-name" class="zone-label mono"></div>
+      <div id="loop-empty" class="empty-state">
+        <p>No loop loaded.</p>
+        <p>Drop a loop anywhere on the page: a few seconds, cut to a whole number of beats. Up to 30 seconds.</p>
+      </div>
+    </section>
+
+    <section class="canvas-zone score-zone" aria-label="Scratch">
+      <canvas id="score-canvas" aria-label="Scratch: gestures, record movement, and crossfader over time"></canvas>
+      <div id="score-empty" class="empty-state">
+        <p>The scratch will appear here.</p>
+        <p>The line is the hand on the record; the strip below it is the crossfader.</p>
+      </div>
+    </section>
+
+    <aside class="inspector" aria-label="Scratch settings">
+      <div class="segmented" role="radiogroup" aria-label="What to play and export">
+        <label><input id="mode-scratch" type="radio" name="mode"><span>Scratch only</span></label>
+        <label><input id="mode-beat" type="radio" name="mode"><span>Over the beat</span></label>
+      </div>
+      <div id="beat-level" class="under-mode" data-sliders="beatLevel" hidden></div>
+
+      <h2 class="field-group">Loop</h2>
+      <label class="field-row">
+        <span class="field-name">Lasts</span>
+        <input id="beats" class="mono" type="number" min="1" max="64" step="1">
+        <span id="tempo" class="field-label"></span>
+      </label>
+      <p class="hint">Sound to scratch <span id="cue-readout" class="mono"></span></p>
+      <div class="button-row">
+        <button id="btn-previous" class="btn">Previous hit</button>
+        <button id="btn-next" class="btn">Next hit</button>
+      </div>
+
+      <h2 class="field-group">Hands</h2>
+      <div data-sliders="speed snap reach cuts"></div>
+
+      <h2 class="field-group">Phrase</h2>
+      <div class="button-row">
+        <button id="btn-again" class="btn">New phrase</button>
+        <input id="seed" class="mono" type="number" min="1" max="9999" step="1" aria-label="Phrase number">
+      </div>
+      <label class="field-row">
+        <span class="field-name">Density</span>
+        <select id="density"></select>
+      </label>
+      <div data-sliders="space variation"></div>
+      <label class="field-row">
+        <span class="field-name">Style</span>
+        <select id="style"></select>
+      </label>
+      <div id="mix" class="mix"></div>
+    </aside>
+  </main>
+
+  <footer class="transport">
+    <button id="btn-open" class="btn">Open Loop</button>
+    <span class="transport-divider"></span>
+    <button id="btn-play" class="btn btn-primary" title="Space">Play Scratch</button>
+    <button id="btn-play-loop" class="btn">Play Original</button>
+    <button id="btn-stop" class="btn">Stop</button>
+    <div id="time-readout" class="time-readout mono">0.00 s</div>
+    <span id="status" class="status" role="status" aria-live="polite"></span>
+    <button id="btn-export" class="btn">Export WAV</button>
+    <input id="file-loop" type="file" accept="audio/*,.wav" hidden>
+  </footer>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
