@@ -387,10 +387,12 @@ function draw() {
   drawPending = false;
   // The window moved to a screen of another density: no size changed, so
   // nothing else will notice that the layers are at the wrong resolution.
-  if (dpr() !== paintedDensity) {
-    repaint();
-    return;
-  }
+  if (dpr() !== paintedDensity) repaint();
+  paintFrame();
+  if (player.playing()) requestDraw();
+}
+
+function paintFrame() {
   const mosaic = shownMosaic();
   const playing = player.playing();
   const time = player.currentTime();
@@ -414,7 +416,6 @@ function draw() {
     hover: state.hoverTile || state.hover, dpr: dpr(),
   });
   $("time-readout").textContent = formatTime(time);
-  if (playing) requestDraw();
 }
 
 /* ---------- map interaction ---------- */
@@ -654,7 +655,7 @@ window.addEventListener("drop", (e) => e.preventDefault());
 // Space belongs to the transport, unless a control that uses it has keyboard
 // focus. Controls operated with the pointer give focus up right away, or the
 // next Space would press them again.
-const USES_SPACE = "input:not([type=range]), select, button";
+const USES_SPACE = "input:not([type=range], [type=number]), select, button";
 let lastInput = "key";
 window.addEventListener("pointerdown", () => { lastInput = "pointer"; player.unlock(); });
 window.addEventListener("click", () => {
@@ -662,17 +663,23 @@ window.addEventListener("click", () => {
     document.activeElement.blur();
   }
 });
+window.addEventListener("change", (e) => {
+  if (lastInput === "pointer" && e.target.matches("select")) e.target.blur();
+});
 window.addEventListener("keydown", (e) => {
   lastInput = "key";
   if (e.code !== "Space" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.closest?.(USES_SPACE)) return;
   e.preventDefault();
+  if (e.target.matches?.("input[type=number]")) e.target.blur(); // takes in what was typed
   if (player.playing()) stopPlayback();
   else playMosaic();
 });
 
-new ResizeObserver(repaint).observe($("map"));
-new ResizeObserver(repaint).observe($("timeline"));
+// Resizing a canvas empties it, so fill it again before the browser paints.
+const onResize = () => { repaint(); paintFrame(); };
+new ResizeObserver(onResize).observe($("map"));
+new ResizeObserver(onResize).observe($("timeline"));
 
 buildSliders();
 refreshInspector();
