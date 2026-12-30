@@ -71,7 +71,13 @@ export function createPlayer({ onEnded }) {
   // changing without starting over.
   function swap(samples, sampleRate) {
     if (!main) return;
-    play(main.what, samples, sampleRate, { offset: currentTime(), loop: main.loop, fadeIn: SWAP_SECONDS });
+    const offset = currentTime();
+    // Already over, even if the browser has yet to say so.
+    if (!main.loop && offset >= Math.min(main.duration, samples.length / sampleRate)) {
+      stop();
+      return;
+    }
+    play(main.what, samples, sampleRate, { offset, loop: main.loop, fadeIn: SWAP_SECONDS });
   }
 
   function setLoop(loop) {

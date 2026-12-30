@@ -3,6 +3,7 @@
 // Changing a setting re-enters it at the earliest stage that setting affects.
 
 import { decodeAudioFile, encodeWav, downloadBlob } from "./wav.js";
+import { fragmentFrames } from "./segment.js";
 import { analyze } from "./describe.js";
 import { matchTarget, matchPath, layOutMap } from "./match.js";
 import { tilesFromTarget, tilesFromPath, pathSteps, renderTiles } from "./render.js";
@@ -22,12 +23,13 @@ const MAX_PATH_POINTS = 2000;
 const $ = (id) => document.getElementById(id);
 
 const state = {
-  corpus: null, // { name, sampleRate, frames, samples, analysis, cut, map, colors }
-  target: null, // { name, sampleRate, frames, samples, analysis, cut }
+  corpus: null, // { name, fingerprint, sampleRate, frames, samples, analysis, cut, map, colors }
+  target: null, // { name, fingerprint, sampleRate, frames, samples, analysis, cut }
   settings: defaultSettings(),
   path: null, // [{ x, y, t }] in map coordinates, t from 0 to 1
   mosaic: null, // { driver, samples, sampleRate, frames, tiles, used }
   expected: {}, // recordings the loaded project asks for, by role
+  notices: {}, // file problems to keep on screen, by role
   hover: null, // { x, y } on the map
   hoverTile: null,
   drawing: null, // a path being drawn
@@ -40,6 +42,13 @@ const player = createPlayer({ onEnded: () => { refreshTransport(); requestDraw()
 function setStatus(text, isError = false) {
   $("status").textContent = text;
   $("status").classList.toggle("status-error", isError);
+}
+
+// A problem with a file has to outlive the progress messages of whatever is
+// being analyzed meanwhile; it stays until the next file or setting.
+function setNotice(role, text) {
+  state.notices[role] = text;
+  if (!analyzing) setStatus(text, true);
 }
 
 /* ---------- analysis ---------- */
@@ -83,11 +92,13 @@ let rebuildTimer = 0;
 let recutTimer = 0;
 
 function scheduleRebuild() {
+  state.notices = {};
   clearTimeout(rebuildTimer);
   rebuildTimer = setTimeout(rebuild, REBUILD_DELAY_MS);
 }
 
 function scheduleRecut() {
+  state.notices = {};
   clearTimeout(recutTimer);
   analysisRun++; // whatever is being analyzed now is already out of date
   analyzing = true;
@@ -100,9 +111,10 @@ function chooseTiles() {
   if (settings.driver === "path") {
     if (!path) return null;
     const totalFrames = Math.round(settings.pathSeconds * corpus.sampleRate);
-    const steps = pathSteps(settings.pathSeconds, settings.sizeMs);
+    const size = fragmentFrames(settings.sizeMs, corpus.sampleRate);
+    const steps = pathSteps(totalFrames, size);
     const chosen = matchPath(path, steps, corpus.analysis, corpus.map, settings);
-    return { totalFrames, tiles: tilesFromPath({ chosen, corpus: corpus.analysis, totalFrames }) };
+    return { totalFrames, tiles: tilesFromPath({ chosen, corpus: corpus.analysis, totalFrames, size }) };
   }
   if (!target) return null;
   const chosen = matchTarget(target.analysis, corpus.analysis, settings);
@@ -159,7 +171,10 @@ function rebuild() {
 function reportState(choice) {
   const { corpus, target, settings, mosaic } = state;
   const missing = ["corpus", "target"].find((role) => !state[role] && state.expected[role]);
-  if (missing) {
+  const [notice] = Object.values(state.notices);
+  if (notice) {
+    setStatus(notice, true);
+  } else if (missing) {
     setStatus(`This project uses "${state.expected[missing].name}" — open it as the ${missing}.`);
   } else if (corpus && !corpus.analysis.peakRms) {
     setStatus("The corpus is silent: there is nothing to build with.", true);
@@ -182,20 +197,23 @@ const loadRuns = { corpus: 0, target: 0 };
 async function loadSource(role, file) {
   if (!file) return;
   const run = ++loadRuns[role];
+  delete state.notices[role];
   setStatus(`Opening ${file.name}…`);
   let source;
   try {
     source = await decodeAudioFile(file, LIMIT_SECONDS[role]);
     if (!source.frames) throw new Error(`"${file.name}" contains no audio.`);
   } catch (err) {
-    if (run === loadRuns[role]) setStatus(err.message, true);
+    if (run === loadRuns[role]) setNotice(role, err.message);
     return;
   }
   if (run !== loadRuns[role]) return;
 
   const expected = state.expected[role];
   delete state.expected[role];
-  const mismatch = expected && !sameSource(source, expected);
+  if (expected && !sameSource(source, expected)) {
+    state.notices[role] = `"${source.name}" is not the recording this project was made with (${expected.name}); the result will differ.`;
+  }
 
   player.stop();
   state[role] = source;
@@ -207,10 +225,7 @@ async function loadSource(role, file) {
   if (role === "target" && !expected) setDriver("target");
   $(`${role}-name`).textContent = `${source.name} · ${(source.frames / source.sampleRate).toFixed(1)} s`;
   repaint();
-  await analyzeSources();
-  if (mismatch && state[role] === source) {
-    setStatus(`"${source.name}" is not the recording this project was made with (${expected.name}); the result will differ.`, true);
-  }
+  analyzeSources();
 }
 
 function fileStem() {
@@ -234,10 +249,11 @@ async function loadProject(file) {
   try {
     project = parseProject(await file.text());
   } catch (err) {
-    setStatus(err.message, true);
+    setNotice("project", err.message);
     return;
   }
   player.stop();
+  state.notices = {};
   $("project-name").value = project.name;
   state.settings = project.settings;
   state.path = project.path;
@@ -263,15 +279,16 @@ function dropSource(role) {
 
 function exportWav() {
   if (rebuildTimer) rebuild();
-  if (!state.mosaic) return;
-  downloadBlob(encodeWav(state.mosaic.samples, state.mosaic.sampleRate), `${fileStem()}.wav`);
+  const mosaic = shownMosaic();
+  if (!mosaic) return;
+  downloadBlob(encodeWav(mosaic.samples, mosaic.sampleRate), `${fileStem()}.wav`);
 }
 
 /* ---------- transport ---------- */
 
 function playMosaic(offset = 0) {
   if (rebuildTimer) rebuild();
-  const { mosaic } = state;
+  const mosaic = shownMosaic();
   if (!mosaic) return;
   player.play("mosaic", mosaic.samples, mosaic.sampleRate, { offset, loop: $("loop").checked });
   refreshTransport();
@@ -293,10 +310,10 @@ function stopPlayback() {
 }
 
 function refreshTransport() {
-  $("btn-play").disabled = !state.mosaic;
+  $("btn-play").disabled = !shownMosaic();
   $("btn-play-target").disabled = !state.target;
   $("btn-stop").disabled = !player.playing();
-  $("btn-export").disabled = !state.mosaic || analyzing;
+  $("btn-export").disabled = !shownMosaic() || analyzing;
   $("btn-save").disabled = !state.corpus;
   $("btn-clear-path").disabled = !state.path;
 }
@@ -324,12 +341,14 @@ function timelineSamples() {
   return state.mosaic?.driver === "path" ? state.mosaic.samples : null;
 }
 
+// The mosaic, unless it was made by the driver that is not selected now.
 const shownMosaic = () => (state.mosaic?.driver === state.settings.driver ? state.mosaic : null);
 
 // Repaint the static layers, then the frame on top of them.
 function repaint() {
   const { corpus } = state;
   const mosaic = shownMosaic();
+  paintedDensity = dpr();
   fitCanvas($("map"), mapLayer);
   fitCanvas($("timeline"), timelineLayer);
   paintPoints(mapLayer, {
@@ -351,6 +370,7 @@ function repaint() {
 }
 
 let drawPending = false;
+let paintedDensity = 0;
 
 function requestDraw() {
   if (drawPending) return;
@@ -365,6 +385,12 @@ function formatTime(seconds) {
 
 function draw() {
   drawPending = false;
+  // The window moved to a screen of another density: no size changed, so
+  // nothing else will notice that the layers are at the wrong resolution.
+  if (dpr() !== paintedDensity) {
+    repaint();
+    return;
+  }
   const mosaic = shownMosaic();
   const playing = player.playing();
   const time = player.currentTime();
@@ -434,7 +460,8 @@ function touchFragment(position, { listen, force = false }) {
 const mapCanvas = $("map");
 
 mapCanvas.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0 || !state.corpus?.map) return;
+  // One gesture at a time: a second finger must not take over the first's.
+  if (e.button !== 0 || state.drawing || !state.corpus?.map) return;
   mapCanvas.setPointerCapture(e.pointerId);
   const position = mapPosition(e);
   state.drawing = { from: position, startedAt: e.timeStamp, points: null, pointerId: e.pointerId };
@@ -479,6 +506,7 @@ function finishPath(e, keep) {
     .filter((_, i) => i % stride === 0 || i === points.length - 1)
     .map((p) => ({ x: p.x, y: p.y, t: Math.min(1, p.t / seconds) }));
   state.settings.pathSeconds = clamp(Math.round(seconds * 10) / 10, PATH_SECONDS.min, PATH_SECONDS.max);
+  state.notices = {};
   setDriver("path");
   rebuild();
 }
@@ -567,7 +595,10 @@ function setDriver(driver) {
 
 for (const driver of ["target", "path"]) {
   $(`driver-${driver}`).addEventListener("change", () => {
+    state.notices = {};
     setDriver(driver);
+    refreshTransport();
+    repaint();
     rebuild();
   });
 }
@@ -612,6 +643,7 @@ for (const role of ["corpus", "target"]) {
   zone.addEventListener("dragleave", () => zone.classList.remove("drop"));
   zone.addEventListener("drop", (e) => {
     zone.classList.remove("drop");
+    player.unlock();
     loadSource(role, e.dataTransfer.files[0]);
   });
 }
@@ -619,10 +651,21 @@ for (const role of ["corpus", "target"]) {
 window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", (e) => e.preventDefault());
 
-window.addEventListener("pointerdown", () => player.unlock());
+// Space belongs to the transport, unless a control that uses it has keyboard
+// focus. Controls operated with the pointer give focus up right away, or the
+// next Space would press them again.
+const USES_SPACE = "input:not([type=range]), select, button";
+let lastInput = "key";
+window.addEventListener("pointerdown", () => { lastInput = "pointer"; player.unlock(); });
+window.addEventListener("click", () => {
+  if (lastInput === "pointer" && document.activeElement?.matches("button, input[type=checkbox], input[type=radio]")) {
+    document.activeElement.blur();
+  }
+});
 window.addEventListener("keydown", (e) => {
+  lastInput = "key";
   if (e.code !== "Space" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.target.closest?.("input[type=text], input[type=number], select, button")) return;
+  if (e.target.closest?.(USES_SPACE)) return;
   e.preventDefault();
   if (player.playing()) stopPlayback();
   else playMosaic();

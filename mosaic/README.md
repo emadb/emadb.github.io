@@ -36,7 +36,7 @@ Run it from the repository root, then open <http://127.0.0.1:8741/mosaic/>. No b
 
 **Mirror** answers with the opposite: where the target is dark the mosaic is bright, where it is pitched the mosaic is noisy. Loudness is left alone, so the gesture survives.
 
-**Continuity** charges for jumping around the corpus. At zero every tile is chosen on its own; higher up, stretches of the original recording come through intact. **Avoid repeats** charges for fragments used in the last second or so.
+**Continuity** charges for jumping around the corpus. At zero every tile is chosen on its own; higher up, longer stretches of the original recording come through intact. **Avoid repeats** charges for fragments used in the last second or so.
 
 **Follow level** and **Follow pitch** say how far each fragment is bent toward the target: scaled in volume (by at most +18 dB) and resampled in pitch (by at most two octaves, and only when both sides have a clear pitch). At zero, fragments sound exactly as they were recorded. **Crossfade** is the overlap between neighboring tiles.
 

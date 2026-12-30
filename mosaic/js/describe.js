@@ -15,7 +15,8 @@ const FLATNESS_RANGE_DB = 50;
 
 const PITCH_WINDOW_SECONDS = 0.046;
 const PITCH_MIN_HZ = 70;
-const PITCH_MAX_HZ = 1200;
+const PITCH_MAX_HZ = 1200; // of the coarse search; higher is found by refinement
+const PITCH_TOP_HZ = 5000;
 const PITCH_WORK_RATE = 11025; // the coarse search runs decimated to about this
 const VOICED_CLARITY = 0.8;
 
@@ -203,14 +204,33 @@ function measurePitch(start, end, plan) {
   // Refine at the full rate around the coarse lag.
   const fineFrom = from * factor;
   const fineLength = Math.min(length * factor, samples.length - fineFrom);
+  const at = (l) => nsdf(samples, fineFrom, fineLength, l);
   let fineLag = 0;
   let clarity = -Infinity;
   for (let l = Math.max(2, (coarse - 1) * factor); l <= (coarse + 1) * factor; l++) {
-    const v = nsdf(samples, fineFrom, fineLength, l);
+    const v = at(l);
     if (v > clarity) { clarity = v; fineLag = l; }
   }
-  const a = nsdf(samples, fineFrom, fineLength, fineLag - 1);
-  const c = nsdf(samples, fineFrom, fineLength, fineLag + 1);
+  // Above the coarse search's range only a multiple of the period was
+  // visible. Look for the period itself at whole fractions of that lag; the
+  // dip halfway to it tells a real peak from the lobe around lag 0.
+  for (let k = Math.floor((fineLag * PITCH_TOP_HZ) / sampleRate); k >= 2; k--) {
+    const near = Math.round(fineLag / k);
+    let lagHere = 0;
+    let best = -Infinity;
+    for (let l = Math.max(2, near - 1); l <= near + 1; l++) {
+      const v = at(l);
+      if (v > best) { best = v; lagHere = l; }
+    }
+    if (best >= 0.9 * clarity && at(Math.round(lagHere / 2)) < 0.5 * best) {
+      fineLag = lagHere;
+      clarity = best;
+      break;
+    }
+  }
+
+  const a = at(fineLag - 1);
+  const c = at(fineLag + 1);
   const bend = a - 2 * clarity + c;
   const shift = bend < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / bend)) : 0;
 
@@ -223,7 +243,13 @@ const breathe = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 // Cut and describe a whole recording. Yields to the event loop as it goes so
 // the page stays alive; resolves to null if `isCancelled` turns true.
-export async function analyze(samples, sampleRate, cut, { onProgress, isCancelled } = {}) {
+export async function analyze(recording, sampleRate, cut, { onProgress, isCancelled } = {}) {
+  // Measured without its DC offset, which would pass for sound in the pauses.
+  let offset = 0;
+  for (let i = 0; i < recording.length; i++) offset += recording[i];
+  offset /= recording.length;
+  const samples = recording.map((v) => v - offset);
+
   const { starts, ends } = segment(samples, sampleRate, cut);
   const count = starts.length;
   const result = {

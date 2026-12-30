@@ -33,15 +33,17 @@ export function tilesFromTarget({ chosen, target, targetRate, corpus, corpusRate
   return tiles;
 }
 
-export function pathSteps(durationSeconds, sizeMs) {
-  return Math.max(1, Math.round((durationSeconds * 1000) / sizeMs));
+export function pathSteps(totalFrames, size) {
+  return Math.max(1, Math.round(totalFrames / size));
 }
 
-export function tilesFromPath({ chosen, corpus, totalFrames }) {
+// Tiles are exactly one fragment long, so that consecutive fragments join
+// without a seam; the last one absorbs whatever is left of the duration.
+export function tilesFromPath({ chosen, corpus, totalFrames, size }) {
   return Array.from(chosen, (unit, i) => ({
     unit,
-    outStart: Math.round((i * totalFrames) / chosen.length),
-    outEnd: Math.round(((i + 1) * totalFrames) / chosen.length),
+    outStart: i * size,
+    outEnd: i + 1 < chosen.length ? (i + 1) * size : totalFrames,
     sourceStart: corpus.starts[unit],
     gain: 1,
     ratio: 1,
@@ -64,9 +66,11 @@ export function renderTiles({ tiles, samples, sampleRate, totalFrames, crossfade
   const wantedHalf = Math.round((crossfadeMs / 2000) * sampleRate);
 
   // Where each tile reads from. A tile that would run off the end of the
-  // corpus (it is longer than its fragment, or pitched up) starts earlier.
+  // corpus (it is longer than its fragment, or pitched up) starts earlier,
+  // and is cut short if the whole corpus is not enough to fill it.
   const placed = tiles.map((tile) => {
-    const length = tile.outEnd - tile.outStart;
+    const available = Math.max(1, Math.floor(samples.length / tile.ratio));
+    const length = Math.min(tile.outEnd - tile.outStart, available);
     const latest = samples.length - length * tile.ratio;
     return { ...tile, length, from: Math.max(0, Math.min(tile.sourceStart, latest)) };
   });
@@ -75,14 +79,21 @@ export function renderTiles({ tiles, samples, sampleRate, totalFrames, crossfade
   // between them) have none and simply end with a short fade.
   const seams = placed.slice(1).map((next, i) => {
     const tile = placed[i];
-    if (tile.outEnd !== next.outStart) return null;
-    const half = Math.min(wantedHalf, Math.floor(tile.length / 2), Math.floor(next.length / 2));
-    if (half < 1) return null;
+    if (tile.outStart + tile.length !== next.outStart) return null;
+    // Both sides need real audio beyond the seam. At the very start or end of
+    // the corpus there is none, and the tiles get short fades instead.
+    const beyond = Math.floor((samples.length - 1 - tile.from) / tile.ratio) - tile.length + 1;
+    const half = Math.min(
+      wantedHalf, Math.floor(tile.length / 2), Math.floor(next.length / 2),
+      beyond, Math.floor(next.from / next.ratio)
+    );
+    if (half < Math.max(1, Math.min(wantedHalf, edge))) return null;
     // If the next tile just carries on reading where this one is, the two
     // sides are the same signal and must be crossfaded linearly; unrelated
-    // material needs equal power.
+    // material needs equal power. A sample or two of slack absorbs rounding
+    // between recordings at different rates.
     const continues = tile.ratio === next.ratio
-      && Math.abs(tile.from + tile.length * tile.ratio - next.from) < 1e-3;
+      && Math.abs(tile.from + tile.length * tile.ratio - next.from) <= 2 * Math.max(1, tile.ratio);
     return { half, continues };
   });
 

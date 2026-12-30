@@ -87,7 +87,9 @@ function select(steps, corpus, { continuity, avoidRepeats }, isSilent, fillCost)
       let c = cost[u] + repeatCharge * heat[u];
       if (previous >= 0 && u !== previous + 1) {
         const jump = Math.abs(u - (previous + 1));
-        c += jumpCharge * (0.5 + 0.5 * Math.min(1, jump / NEARBY_FRAGMENTS));
+        // Skipping a little ahead is a small jump; staying put or stepping
+        // back is a full one, or phrases would end in a stutter.
+        c += jumpCharge * (u <= previous ? 1 : 0.5 + 0.5 * Math.min(1, jump / NEARBY_FRAGMENTS));
       }
       if (c < bestCost) { bestCost = c; best = u; }
     }
@@ -124,11 +126,13 @@ export function matchTarget(target, corpus, settings) {
       if (w.pitch > 0) {
         const alsoVoiced = !Number.isNaN(C.pitch[u]);
         if (voiced && alsoVoiced) {
-          const dp = T.pitch[t] - C.pitch[u];
-          sum += w.pitch * dp * dp;
-        } else if (voiced !== alsoVoiced) {
-          sum += w.pitch * VOICING_MISMATCH;
+          // Levels off below the mismatch cost: a pitched fragment, however
+          // far off, still answers a note better than noise does.
+          const d2 = (T.pitch[t] - C.pitch[u]) ** 2;
+          sum += w.pitch * (d2 / (1 + d2 / VOICING_MISMATCH));
         }
+        // Mirrored, it is agreeing that costs.
+        if ((voiced !== alsoVoiced) !== settings.mirror) sum += w.pitch * VOICING_MISMATCH;
       }
       if (wt > 0) {
         let d2 = 0;

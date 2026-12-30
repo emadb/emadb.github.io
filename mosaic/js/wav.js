@@ -29,8 +29,17 @@ function createDecoder(sampleRate) {
   }
 }
 
+// FNV-1a over the file's bytes: enough to tell two recordings apart.
+function fingerprint(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) hash = Math.imul(hash ^ bytes[i], 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
 export async function decodeAudioFile(file, maxSeconds) {
   const arrayBuffer = await file.arrayBuffer();
+  const id = fingerprint(arrayBuffer); // before decoding, which empties the buffer
   const decoder = createDecoder(peekWavSampleRate(arrayBuffer) || FALLBACK_RATE);
   let audio;
   try {
@@ -39,7 +48,7 @@ export async function decodeAudioFile(file, maxSeconds) {
     throw new Error(`Could not decode "${file.name}" as audio.`);
   }
   if (audio.duration > maxSeconds) {
-    throw new Error(`"${file.name}" is ${Math.round(audio.duration)} s long; the limit here is ${maxSeconds} s.`);
+    throw new Error(`"${file.name}" is ${Math.ceil(audio.duration)} s long; the limit here is ${maxSeconds} s.`);
   }
 
   const samples = new Float32Array(audio.length);
@@ -47,7 +56,7 @@ export async function decodeAudioFile(file, maxSeconds) {
     const channel = audio.getChannelData(c);
     for (let i = 0; i < samples.length; i++) samples[i] += channel[i] / audio.numberOfChannels;
   }
-  return { name: file.name, sampleRate: audio.sampleRate, frames: samples.length, samples };
+  return { name: file.name, fingerprint: id, sampleRate: audio.sampleRate, frames: samples.length, samples };
 }
 
 export function encodeWav(samples, sampleRate) {
