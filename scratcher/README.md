@@ -26,11 +26,11 @@ Run it from the repository root, then open <http://127.0.0.1:8741/scratcher/>. N
 
 **Space** plays and stops. Everything can be changed while it plays.
 
-**Scratch only** and **Over the beat** choose what you hear, and *Export WAV* writes exactly that: the scratch alone to drop into a DAW, or the scratch with the original loop running under it. Either way the file is as long as the original, at the same sample rate, and loops without a click.
+**Scratch only** and **Over the beat** choose what you hear, and *Export WAV* writes exactly that: the scratch alone to drop into a DAW, or the scratch with the original loop running under it. Either way the file is as long as the original and loops without a click. A WAV keeps its sample rate; other formats are converted to 44.1 kHz when opened.
 
 ## The controls
 
-**Speed** is how fast the record moves at the middle of a stroke, as a multiple of normal playback, so it is also how far the pitch jumps. **Reach** is the most sound a stroke covers. The two meet the clock: when a gesture has no time to cover its reach at the given speed, the hand turns around early, as a real one would. **Snap** is how quickly the hand gets up to speed and stops again: low is rubbery, with the pitch gliding; high is tight and dry. **Cuts** is how many times the fader interrupts each stroke, in the gestures that use it.
+**Speed** is how fast the record moves at the middle of a stroke, as a multiple of normal playback, so it is also how far the pitch jumps. **Reach** is the most sound a stroke covers. The two meet the clock: when a gesture has no time to cover its reach at the given speed, the hand turns around early, as a real one would. **Snap** is how quickly the hand gets up to speed and stops again: low is rubbery, with the pitch gliding; high is tight and dry. **Cuts** is how many times the fader interrupts each stroke, in the two gestures that use it, transformer and flare.
 
 **Density** is the basic length of a gesture. Now and then two are joined into a longer one. **Space** is how often the hands rest. **Variation** is how freely the repeats of the opening motif depart from it: at zero the phrase repeats exactly.
 
@@ -41,7 +41,7 @@ Run it from the repository root, then open <http://127.0.0.1:8741/scratcher/>. N
 | Baby | forward and back | open |
 | Stab | forward and back | shut on the way back |
 | Chirp | forward and back | shut around the turn |
-| Transformer | a slow drag filling the whole slot | chopped into pulses |
+| Transformer | a slow drag, repeated if the reach is short | chopped into pulses |
 | Flare | forward and back | quick clicks shut inside each stroke |
 | Tear | forward in two or three pushes, then back | open |
 | Scribble | a fast tremble on the spot | open |

@@ -4,7 +4,10 @@
 const FRAME_SECONDS = 0.01;
 const HOP_SECONDS = 0.0025;
 const LOOKBACK_FRAMES = 12;
+const OVERLAP_FRAMES = 5; // nearer frames share samples with this one
+const LONG_LOOKBACK = 16;
 const RISE_DB = 9;
+const JUMP_DB = 3; // and above the loudest of them
 const FLOOR_DB = -45; // relative to the loudest frame
 const MIN_GAP_SECONDS = 0.07;
 const BODY_SECONDS = 0.12; // how much of a sound decides its strength
@@ -44,8 +47,14 @@ export function findAttacks(samples, sampleRate) {
   for (const { level, floor } of views) {
     for (let i = 0; i < count; i++) {
       if (level[i] < floor) continue;
+      const back = (k) => Math.max(floor, level[(i - k + LONG_LOOKBACK * count) % count]);
+      // The period of a low note is longer than a frame, so its level bobs up
+      // and down with every cycle. A real attack also tops those peaks.
+      let before = floor;
+      for (let k = OVERLAP_FRAMES; k <= LONG_LOOKBACK; k++) before = Math.max(before, back(k));
+      if (level[i] - before < JUMP_DB) continue;
       let sum = 0;
-      for (let k = 1; k <= LOOKBACK_FRAMES; k++) sum += Math.max(floor, level[(i - k + 2 * count * LOOKBACK_FRAMES) % count]);
+      for (let k = 1; k <= LOOKBACK_FRAMES; k++) sum += back(k);
       rise[i] = Math.max(rise[i], level[i] - sum / LOOKBACK_FRAMES);
     }
   }

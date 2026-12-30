@@ -17,6 +17,9 @@ const SHORTEST_SECONDS = 0.2;
 const MAX_BEATS = 64;
 const MAX_SEED = 9999;
 const REBUILD_DELAY_MS = 40;
+const SLOW_MS = 60;
+const SLOW_DELAY_MS = 140;
+const LEAD_IN_SECONDS = 0.009;
 const SNAP_PIXELS = 7;
 const AUDITION_SECONDS = 0.3;
 
@@ -39,15 +42,38 @@ function setStatus(text, isError = false) {
 
 /* ---------- the take ---------- */
 
-let rebuildTimer = 0;
+let timer = 0;
+let pending = null; // rebuild or remix
+let lastCost = 0; // ms
 
-function scheduleRebuild() {
-  if (!rebuildTimer) rebuildTimer = setTimeout(rebuild, REBUILD_DELAY_MS);
+// Follow a moving slider live as long as the work keeps up with it; with a
+// long loop, wait for a pause instead of stuttering all the way.
+function schedule(work) {
+  if (pending !== rebuild) pending = work;
+  const slow = lastCost > SLOW_MS;
+  if (timer && !slow) return;
+  clearTimeout(timer);
+  timer = setTimeout(flush, slow ? SLOW_DELAY_MS : REBUILD_DELAY_MS);
 }
 
+function flush() {
+  if (!pending) return;
+  const work = pending;
+  const began = performance.now();
+  work();
+  lastCost = performance.now() - began;
+}
+
+function settle() {
+  clearTimeout(timer);
+  timer = 0;
+  pending = null;
+}
+
+const scheduleRebuild = () => schedule(rebuild);
+
 function rebuild() {
-  clearTimeout(rebuildTimer);
-  rebuildTimer = 0;
+  settle();
   const { loop, beats, cue, settings } = state;
   if (!loop) return;
   const phrase = writePhrase({
@@ -56,13 +82,22 @@ function rebuild() {
     unit: DENSITIES.find((d) => d.id === settings.density).unit,
   });
   const curves = buildCurves({ ...settings, phrase, beats, frames: loop.frames, sampleRate: loop.sampleRate });
-  const scratch = renderScratch({ ...curves, channels: loop.channels, cue });
+  const scratch = renderScratch({
+    ...curves,
+    channels: loop.channels,
+    // Attacks are cut a moment early, so the record is moving when the hit
+    // comes. One right at the start of the loop needs its lead-in borrowed
+    // from the end.
+    cue: cue || -LEAD_IN_SECONDS * loop.sampleRate,
+  });
   state.take = { phrase, cue, ...curves, scratch };
   remix();
 }
 
 // The scratch is unchanged; only what goes with it.
 function remix() {
+  if (pending === rebuild) return; // which ends in a remix of its own
+  settle();
   const { loop, take, settings } = state;
   if (!take) return;
   take.output = mixDown({
@@ -75,8 +110,6 @@ function remix() {
   refreshTransport();
   repaint();
 }
-
-const flush = () => { if (rebuildTimer) rebuild(); };
 
 /* ---------- files ---------- */
 
@@ -181,12 +214,12 @@ function requestDraw() {
 
 function draw() {
   drawPending = false;
-  // On moving to a screen of another density no size changes, so nothing else
-  // will notice that the layers are at the wrong resolution.
-  if (dpr() !== paintedDensity) {
-    repaint();
-    return;
-  }
+  if (dpr() !== paintedDensity) repaint();
+  paintFrame();
+  if (player.playing()) requestDraw();
+}
+
+function paintFrame() {
   const { loop, take } = state;
   const playing = player.playing();
   const time = player.currentTime();
@@ -205,7 +238,6 @@ function draw() {
   drawWithMark($("loop-canvas"), loopLayer, needle, dpr());
   drawWithMark($("score-canvas"), scoreLayer, playhead, dpr());
   $("time-readout").textContent = `${time.toFixed(2)} s`;
-  if (playing) requestDraw();
 }
 
 /* ---------- choosing the sound ---------- */
@@ -294,8 +326,7 @@ function buildInspector() {
     for (const id of slot.dataset.sliders.split(" ")) {
       addSlider(slot, `slider-${id}`, SLIDERS[id], (value) => {
         state.settings[id] = value;
-        if (id === "beatLevel") remix();
-        else scheduleRebuild();
+        schedule(id === "beatLevel" ? remix : rebuild);
       });
     }
   }
@@ -320,6 +351,9 @@ function refreshInspector() {
   for (const id of Object.keys(GESTURES)) $(`mix-${id}`).value = settings.mix[id];
   $("density").value = settings.density;
   $("style").value = settings.style;
+  const cutting = settings.mix.flare > 0 || settings.mix.transformer > 0;
+  $("slider-cuts").disabled = !cutting;
+  $("slider-cuts").parentElement.title = cutting ? "" : "Used by Transformer and Flare, which are not in the mix";
   $("seed").value = settings.seed;
   $("beats").value = beats;
   $("tempo").textContent = loop ? `beats · ${((beats * 60 * loop.sampleRate) / loop.frames).toFixed(1)} BPM` : "beats";
@@ -399,7 +433,7 @@ window.addEventListener("drop", (e) => {
 // Space belongs to the transport, unless a control that uses it has keyboard
 // focus. Controls operated with the pointer give focus up right away, or the
 // next Space would press them again.
-const USES_SPACE = "input:not([type=range]), select, button";
+const USES_SPACE = "input:not([type=range], [type=number]), select, button";
 let lastInput = "key";
 window.addEventListener("pointerdown", () => { lastInput = "pointer"; });
 window.addEventListener("click", () => {
@@ -407,17 +441,29 @@ window.addEventListener("click", () => {
     document.activeElement.blur();
   }
 });
+window.addEventListener("change", (e) => {
+  if (lastInput === "pointer" && e.target.matches("select")) e.target.blur();
+});
 window.addEventListener("keydown", (e) => {
   lastInput = "key";
   if (e.code !== "Space" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.closest?.(USES_SPACE)) return;
   e.preventDefault();
+  if (e.target.matches?.("input[type=number]")) e.target.blur(); // takes in what was typed
   if (player.playing()) stop();
   else play("scratch");
 });
 
-new ResizeObserver(repaint).observe($("loop-canvas"));
-new ResizeObserver(repaint).observe($("score-canvas"));
+// Resizing a canvas empties it, so fill it again before the browser paints.
+const onResize = () => { repaint(); paintFrame(); };
+new ResizeObserver(onResize).observe($("loop-canvas"));
+new ResizeObserver(onResize).observe($("score-canvas"));
+
+// Moving to a screen of another density resizes nothing. draw() notices it,
+// but has to be asked when nothing is playing.
+window.addEventListener("pointermove", () => {
+  if (dpr() !== paintedDensity) requestDraw();
+});
 
 buildInspector();
 refreshInspector();

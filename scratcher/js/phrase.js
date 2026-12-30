@@ -46,6 +46,7 @@ export function writePhrase({ beats, beatSeconds, seed, unit, mix, space, variat
     motif.push({ start: c * unit, length: (merged ? 2 : 1) * unit, ...draw() });
     c += merged ? 2 : 1;
   }
+  motif[0].rest = 1; // never rests: a phrase needs its downbeat
 
   const phrase = [];
   for (let at = 0; at < beats; at += length) {
@@ -56,9 +57,8 @@ export function writePhrase({ beats, beatSeconds, seed, unit, mix, space, variat
       if (start > beats - 1e-6) continue;
       const own = swapped ? { ...slot, ...fresh } : slot;
       const size = Math.min(slot.length, beats - start);
-      // The first gesture always plays: a phrase needs a downbeat.
       // Longer slots rest less often, or a little space becomes a big hole.
-      if (phrase.length && own.rest < (space * unit) / slot.length) continue;
+      if (own.rest < (space * unit) / slot.length) continue;
       phrase.push({
         start, length: size,
         gesture: pickGesture(mix, size * beatSeconds, own.pick),

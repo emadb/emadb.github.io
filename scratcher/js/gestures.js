@@ -20,6 +20,7 @@ export const GESTURES = {
 
 const SCRIBBLE_REACH = 0.05; // seconds of sound: a scribble barely moves
 const SCRIBBLE_MIN_STROKE = 0.03; // as fast as a tensed forearm goes
+const DRAG_MIN_SPEED = 0.5; // any slower and the sound starts to fade
 const FLARE_CUT = 0.035; // a closed fader click
 
 // Snap is how quickly the hand reaches full speed: the share of a stroke
@@ -52,6 +53,10 @@ function thereAndBack({ dur, reach }) {
   ];
 }
 
+function repeat(strokes, times, every) {
+  return Array.from({ length: times }, (_, i) => strokes.map((s) => ({ ...s, t: s.t + i * every }))).flat();
+}
+
 // Back and forth, fader open throughout.
 function planBaby(slot, hand) {
   const stroke = fitStroke(hand, slot / 2);
@@ -75,15 +80,18 @@ function planChirp(slot, hand) {
   return { strokes: thereAndBack(stroke), open: [[0, 0.75 * dur], [1.25 * dur, 2 * dur]] };
 }
 
-// A slow drag filling the whole slot, chopped into pulses by the fader.
+// A slow drag filling the whole slot, chopped into pulses by the fader. With
+// little sound to cover, the record goes back and forth more than once.
 function planTransformer(slot, hand) {
-  const dur = slot / 2;
+  const slowest = hand.reach / (DRAG_MIN_SPEED * (1 - hand.ramp));
+  const drags = Math.max(1, Math.ceil(slot / 2 / slowest - 1e-9));
+  const dur = slot / 2 / drags;
   const reach = Math.min(hand.reach, dur * hand.speed * (1 - hand.ramp));
   const pulses = 2 * (hand.cuts + 1);
   const step = slot / pulses;
   const open = [];
   for (let i = 0; i < pulses; i++) open.push([(i + 0.2) * step, (i + 0.8) * step]);
-  return { strokes: thereAndBack({ dur, reach }), open };
+  return { strokes: repeat(thereAndBack({ dur, reach }), drags, 2 * dur), open };
 }
 
 // Fader open at both ends of each stroke, with quick clicks shut inside it.
@@ -123,13 +131,11 @@ function planTear(slot, hand, roll) {
 
 // A fast tremble on the spot that fills the slot.
 function planScribble(slot, hand) {
-  const wanted = Math.max(SCRIBBLE_MIN_STROKE, Math.min(hand.reach, SCRIBBLE_REACH) / (hand.speed * (1 - hand.ramp)));
-  const cycles = Math.max(1, Math.round(slot / (2 * wanted)));
-  const stroke = fitStroke({ ...hand, reach: Math.min(hand.reach, SCRIBBLE_REACH) }, slot / (2 * cycles));
+  // At high speed even the quickest stroke covers more than that.
+  const pace = hand.speed * (1 - hand.ramp);
+  const reach = Math.min(hand.reach, Math.max(SCRIBBLE_REACH, SCRIBBLE_MIN_STROKE * pace));
+  const cycles = Math.max(1, Math.round(slot / (2 * Math.max(SCRIBBLE_MIN_STROKE, reach / pace))));
   const dur = slot / (2 * cycles);
-  const strokes = [];
-  for (let c = 0; c < cycles; c++) {
-    for (const s of thereAndBack({ dur, reach: stroke.reach })) strokes.push({ ...s, t: s.t + 2 * c * dur });
-  }
-  return { strokes, open: [[0, slot]] };
+  const stroke = { dur, reach: fitStroke({ ...hand, reach }, dur).reach };
+  return { strokes: repeat(thereAndBack(stroke), cycles, 2 * dur), open: [[0, slot]] };
 }

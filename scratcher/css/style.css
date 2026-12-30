@@ -164,6 +164,9 @@ body {
 .field-name { font-size: 12px; color: var(--ink-dim); }
 
 .check-row { display: flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
+.slider-row:has(input:disabled) { opacity: 0.45; }
+.slider-row input:disabled { cursor: default; }
+
 /* The mix of gestures: many short rows, so label and slider share a line. */
 .mix .slider-row { display: grid; grid-template-columns: 84px 1fr; align-items: center; margin-bottom: 7px; }
 .mix .slider-head { margin: 0; }
