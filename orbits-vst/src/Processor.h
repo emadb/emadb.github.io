@@ -37,7 +37,10 @@ public:
 
     orbits::Project project() const; // knobs included
     int restores() const { return numRestores; } // how often the host has replaced the project
-    void edit (const orbits::Project&);
+    // Of the knobs, only those in `touched` are taken: the window may not know
+    // yet what the host has done to the others.
+    void edit (const orbits::Project&, const juce::StringArray& touched);
+    void setHolding (bool); // a slider, which goes on until it is let go
     void setDroning (bool on) { droning = on; }  // sound without any note
     void seek (double seconds);                  // unless the host says where we are
 
@@ -47,9 +50,12 @@ public:
 
     void prepareToPlay (double sampleRate, int maximumBlock) override;
     void releaseResources() override {}
+    void reset() override;
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     using AudioProcessor::processBlock;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlockBypassed;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -78,6 +84,7 @@ private:
     void followHost();
     void handle (const juce::MidiMessage&);
     void release (int note);
+    void releaseAll();
     void applyNotes();
 
     std::array<juce::AudioParameterFloat*, knobs.size()> parameters {};
@@ -100,6 +107,7 @@ private:
 
     // Message thread.
     std::array<bool, knobs.size()> inGesture {};
+    bool holding = false;
     juce::uint32 lastEdit = 0;
     orbits::Patch lastSeen, bendsAreFor;
 

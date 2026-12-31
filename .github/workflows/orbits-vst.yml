@@ -77,5 +77,5 @@ jobs:
       - name: Validate
         run: |
           curl -fsSL "$PLUGINVAL/pluginval_Windows.zip" -o pluginval.zip
-          unzip -q pluginval.zip
+          7z x -y pluginval.zip
           ./pluginval.exe --strictness-level 8 --validate build/Orbits_artefacts/Release/VST3/Orbits.vst3

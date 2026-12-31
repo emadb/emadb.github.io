@@ -53,7 +53,7 @@ Project OrbitsProcessor::project() const
     return copy;
 }
 
-void OrbitsProcessor::edit (const Project& next)
+void OrbitsProcessor::edit (const Project& next, const juce::StringArray& touched)
 {
     {
         const juce::ScopedLock lock (projectLock);
@@ -62,16 +62,21 @@ void OrbitsProcessor::edit (const Project& next)
     share (next.patch);
     for (size_t i = 0; i < knobs.size(); ++i)
     {
-        const auto value = (float) (next.patch.*knobs[i].value);
-        if (std::abs (parameters[i]->get() - value) < 1e-4f)
+        if (! touched.contains (knobs[i].id))
             continue;
-        if (! inGesture[i])
+        if (! std::exchange (inGesture[i], true))
             parameters[i]->beginChangeGesture();
-        inGesture[i] = true;
-        *parameters[i] = value;
+        *parameters[i] = (float) (next.patch.*knobs[i].value);
     }
     lastEdit = juce::Time::getMillisecondCounter();
     updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
+void OrbitsProcessor::setHolding (bool on)
+{
+    holding = on;
+    if (! on)
+        endGestures();
 }
 
 void OrbitsProcessor::endGestures()
@@ -121,7 +126,7 @@ void OrbitsProcessor::shareBends (const Patch& patch)
 // Once the changes pause, see to it that the loop closes.
 void OrbitsProcessor::timerCallback()
 {
-    if (juce::Time::getMillisecondCounter() - lastEdit > gestureMs)
+    if (! holding && juce::Time::getMillisecondCounter() - lastEdit > gestureMs)
         endGestures();
     const auto shape = shapeOf (project().patch);
     if (shape == lastSeen && ! (shape == bendsAreFor))
@@ -167,11 +172,16 @@ void OrbitsProcessor::prepareToPlay (double sampleRate, int)
     const auto time = engine.time();
     engine.prepare (sampleRate);
     engine.moveTo (time);
-    numHeld = 0;
-    sustained.fill (false);
-    pedal = false;
+    releaseAll();
     const juce::SpinLock::ScopedLockType lock (sharedLock);
     sharedIsNew = true;
+}
+
+// The host stops asking for sound, and may not send the ends of the notes.
+void OrbitsProcessor::reset()
+{
+    releaseAll();
+    engine.silence();
 }
 
 void OrbitsProcessor::takeShared()
@@ -219,6 +229,13 @@ void OrbitsProcessor::release (int note)
     numHeld = (size_t) (end - held.begin());
 }
 
+void OrbitsProcessor::releaseAll()
+{
+    numHeld = 0;
+    sustained.fill (false);
+    pedal = false;
+}
+
 void OrbitsProcessor::handle (const juce::MidiMessage& message)
 {
     if (message.isNoteOn())
@@ -242,7 +259,7 @@ void OrbitsProcessor::handle (const juce::MidiMessage& message)
     {
         pedal = true;
     }
-    else if (message.isSustainPedalOff())
+    else if (message.isSustainPedalOff() || message.isResetAllControllers())
     {
         pedal = false;
         for (int note = 0; note < 128; ++note)
@@ -308,6 +325,18 @@ void OrbitsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     shownNote = numHeld > 0 ? held[numHeld - 1] : -1;
     if (seekTo == nowhere)
         shownTime = engine.time();
+}
+
+// Silent, but still keeping count of the notes.
+void OrbitsProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    for (const auto event : midi)
+        handle (event.getMessage());
+    midi.clear();
+    buffer.clear();
+    engine.silence();
+    shownMoving = false;
+    shownNote = numHeld > 0 ? held[numHeld - 1] : -1;
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new OrbitsProcessor(); }

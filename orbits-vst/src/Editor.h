@@ -10,6 +10,7 @@ class OrbitsEditor final : public juce::AudioProcessorEditor, private juce::Time
 {
 public:
     explicit OrbitsEditor (OrbitsProcessor&);
+    ~OrbitsEditor() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -28,7 +29,6 @@ private:
     void save (const juce::String& filename, const juce::String& text);
 
     OrbitsProcessor& processor;
-    int restoresShown;
     int lastReceived = 0; // number of the latest message from the page
     std::unique_ptr<juce::FileChooser> chooser;
     Browser browser;

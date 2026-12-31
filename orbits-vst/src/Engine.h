@@ -34,6 +34,7 @@ public:
     // No sound left, not even in the room.
     bool silent() const { return ! gate && opening <= 0 && ringing <= 0; }
     bool gateOpen() const { return gate; }
+    void silence() { gate = false; opening = 0; ringing = 0; } // at once
     double time() const { return (double) position / rate; }
 
     void process (float* left, float* right, int length); // replaces
@@ -54,7 +55,13 @@ private:
         double breathLeft = 0, breathRight = 0;
     };
 
-    struct Filter { double a1 = 0, a2 = 0, a3 = 0, gain = 0, s[4] = {}; };
+    struct Filter
+    {
+        double g = 0, a1 = 0, a2 = 0, a3 = 0, gain = 0, s[4] = {};
+        double from = 0; // the g to glide from in this block, if not 0
+
+        void tune (double newG);
+    };
 
     struct Voice
     {
@@ -86,6 +93,7 @@ private:
     PerPlanet bends {}, paces {};
     double sunPace = 0;
     double root = 38;
+    double aimedHz = 0, leavingHz = 0; // of the root: the last one aimed at, and at the last jump
 
     bool gate = false;
     double opening = 0;       // of the gate, 0..1

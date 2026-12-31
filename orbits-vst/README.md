@@ -5,11 +5,13 @@ macOS and Windows, and Audio Unit on macOS.
 
 ## Install
 
-Every push builds the plugins: open the latest run of *Orbits plugin* under the
+GitHub builds the plugins whenever they change. Signed in to GitHub, open the
+latest run of *Orbits plugin* under the
 [Actions](https://github.com/emadb/emadb.github.io/actions/workflows/orbits-vst.yml)
-tab, and download the one for your system from *Artifacts*.
+tab, and download the one for your system from *Artifacts*. Artifacts last 90
+days; *Run workflow* makes new ones.
 
-**macOS.** Unzip it, and the zip inside it, then copy the plugins to:
+**macOS** 11 or later. Unzip it, and the zip inside it, then copy the plugins to:
 
 - `Orbits.vst3`: `~/Library/Audio/Plug-Ins/VST3`
 - `Orbits.component`: `~/Library/Audio/Plug-Ins/Components`
@@ -42,12 +44,14 @@ Put Orbits on a MIDI track.
 - **Ending** is either *None*, and the orbits never repeat as a whole, or
   *Seamless loop*, and everything comes round after the time set in *Timeline*.
 - Sun, friction, depth, brightness, drive, space and volume can be automated.
-- Everything is saved with the Live set. *Save Project* and *Load Project*
+- Everything is saved with the Live set except *Play*, so that a set never starts
+  to sound as it opens. *Save Project* and *Load Project*
   exchange files with the web page. A piece that fades in and out there never
   ends here, and the other way around.
 
-To get a loop as an audio file, record at least two rounds of it and keep the
-second, which already has the reverb of the first in it.
+To get a loop as an audio file, set *Fade in and out* shorter than the loop,
+record at least two rounds and keep the second, which already has the reverb of
+the first in it.
 
 ## Build
 

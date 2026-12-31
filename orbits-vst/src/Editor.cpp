@@ -27,7 +27,7 @@ std::optional<Web::Resource> resourceFor (const juce::String& url)
 } // namespace
 
 OrbitsEditor::OrbitsEditor (OrbitsProcessor& p)
-    : AudioProcessorEditor (p), processor (p), restoresShown (p.restores()), browser (options())
+    : AudioProcessorEditor (p), processor (p), browser (options())
 {
     addAndMakeVisible (browser);
     const auto size = processor.windowSize; // which resized() is about to overwrite
@@ -37,6 +37,8 @@ OrbitsEditor::OrbitsEditor (OrbitsProcessor& p)
     browser.goToURL (Web::getResourceProviderRoot());
     startTimerHz (framesPerSecond);
 }
+
+OrbitsEditor::~OrbitsEditor() { processor.setHolding (false); }
 
 Web::Options OrbitsEditor::options()
 {
@@ -57,11 +59,23 @@ void OrbitsEditor::receive (const var& message)
 {
     lastReceived = message["number"];
     const auto type = message["type"].toString();
-    if (type == "edit")
+    if (type == "ask")
     {
-        if (const auto project = orbits::fromJson (message["project"].toString()))
-            processor.edit (*project);
+        auto* o = new juce::DynamicObject();
+        const var answer (o);
+        o->setProperty ("restore", processor.restores());
+        o->setProperty ("text", orbits::toJson (processor.project()));
+        browser.emitEventIfBrowserIsVisible ("project", answer);
     }
+    else if (type == "edit")
+    {
+        // Not if the host has meanwhile replaced what was edited.
+        const auto project = orbits::fromJson (message["project"].toString());
+        if (project && (int) message["restore"] == processor.restores())
+            processor.edit (*project, juce::StringArray::fromTokens (message["touched"].toString(), " ", ""));
+    }
+    else if (type == "hold")
+        processor.setHolding (message["on"]);
     else if (type == "drone")
         processor.setDroning (message["on"]);
     else if (type == "seek")
@@ -91,12 +105,6 @@ void OrbitsEditor::save (const juce::String& filename, const juce::String& text)
 
 void OrbitsEditor::timerCallback()
 {
-    if (restoresShown != processor.restores())
-    {
-        restoresShown = processor.restores();
-        browser.emitEventIfBrowserIsVisible ("project", orbits::toJson (processor.project()));
-    }
-
     const auto status = processor.status();
     const auto patch = processor.project().patch;
     auto* knobs = new juce::DynamicObject();
@@ -107,6 +115,7 @@ void OrbitsEditor::timerCallback()
     auto* o = new juce::DynamicObject();
     const var message (o);
     o->setProperty ("received", lastReceived);
+    o->setProperty ("restore", processor.restores());
     o->setProperty ("time", status.time);
     o->setProperty ("moving", status.moving);
     o->setProperty ("following", status.following);

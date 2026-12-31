@@ -29,7 +29,7 @@ const state = {
   time: 0, // where playback is, or will start from
   drag: null, // { planet, pointerId, x, y, grabX, grabY, moved } in system units
   exporting: null, // { worker }
-  past: [], // earlier patches, as JSON
+  past: [], // { saved, automated }: earlier patches, as JSON, and what the host has changed since
   gesture: null, // { key, at } of the latest edit
 };
 
@@ -109,7 +109,7 @@ function remember(saved, key) {
   const { gesture } = state;
   const goesOn = key !== null && gesture?.key === key && (key === state.drag || at - gesture.at < GESTURE_MS);
   if (!goesOn) {
-    state.past.push(saved);
+    state.past.push({ saved, automated: {} });
     if (state.past.length > UNDO_LIMIT) state.past.shift();
   }
   state.gesture = { key, at };
@@ -119,7 +119,8 @@ function undo() {
   if (!state.past.length) return;
   const time = now();
   const { ending, duration } = state.patch;
-  state.patch = JSON.parse(state.past.pop());
+  const { saved, automated } = state.past.pop();
+  state.patch = Object.assign(JSON.parse(saved), automated);
   state.drag = null;
   state.gesture = null;
   setStatus("");
@@ -182,7 +183,9 @@ function seek(time) {
 }
 
 function refreshTransport() {
-  $("btn-play").textContent = player.wanted() ? "Pause" : "Play";
+  const label = player.wanted() ? "Pause" : "Play";
+  // Writing it again would swallow a click that is halfway through.
+  if ($("btn-play").textContent !== label) $("btn-play").textContent = label;
   $("btn-export").textContent = state.exporting ? `Cancel (${Math.round(100 * state.exporting.progress)}%)` : "Export WAV";
 }
 
@@ -435,7 +438,7 @@ function refreshInspector() {
   showSliders(PLANET_SLIDERS, planet);
   $("matter").value = planet.matter;
   $("retrograde").checked = planet.spin < 0;
-  const hz = rootHz(patch.root) * ratioOf(patch, planet.ring);
+  const hz = rootHz(host?.note() ?? patch.root) * ratioOf(patch, planet.ring);
   $("planet-readout").textContent = `${HARMONIES[patch.harmony].ratios[planet.ring].join("/")} · ${hz.toFixed(1)} Hz`;
   const year = 1 / Math.abs(paceOf(planet));
   $("year-readout").textContent = patch.ending === "loop"
@@ -645,6 +648,7 @@ host?.connect({
   opened: openProject,
   automated(values) {
     Object.assign(state.patch, values);
+    for (const step of state.past) Object.assign(step.automated, values);
     refreshInspector();
     scheduleRepaint();
   },

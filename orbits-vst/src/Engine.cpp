@@ -17,6 +17,8 @@ constexpr double outputGain = 0.42;
 constexpr double knee = 0.7; // where the output starts to round off
 constexpr double sunNear = 0.6;
 constexpr int jumpBlocks = 15; // 0.3 seconds
+constexpr double smallJump = 0.1; // seconds: planets hardly move
+constexpr double retuned = 0.02; // more than planets can pull each other
 constexpr double audible = 1e-7;
 
 const std::array<double, tableSize + 1>& sineTable()
@@ -54,6 +56,14 @@ double soften (double x)
 double between (double from, double to, double f) { return from + (to - from) * f; }
 } // namespace
 
+void Engine::Filter::tune (double newG)
+{
+    g = newG;
+    a1 = 1 / (1 + g * (g + 1 / breathQ));
+    a2 = g * a1;
+    a3 = g * a2;
+}
+
 void Engine::prepare (double sampleRate)
 {
     rate = sampleRate;
@@ -82,7 +92,7 @@ void Engine::moveTo (double seconds)
     const auto target = (std::int64_t) std::llround (seconds * rate);
     const auto distance = target - position;
     position = target;
-    if (distance == 0 || silent())
+    if (silent() || (double) std::abs (distance) < smallJump * rate)
         return;
     // A whole number of loops away, everything is where it was.
     const auto loop = patch.loop ? (std::int64_t) std::llround (patch.duration * rate) : 0;
@@ -91,6 +101,7 @@ void Engine::moveTo (double seconds)
     for (auto& v : voices)
         v.leaving = v.to;
     leavingDelays = space.target();
+    leavingHz = aimedHz;
     jumpLeft = jumpBlocks;
 }
 
@@ -132,6 +143,8 @@ void Engine::takePatch (const Patch& next)
     // A planet that was not there starts its wave where the patch says.
     for (auto i = (size_t) patch.count; i < (size_t) next.count; ++i)
         voices[i].phase = next.planets[i].phase;
+    // What is left to ring takes longer in a larger room.
+    ringing = (std::int64_t) ((double) ringing * tailSeconds (next.space) / tailSeconds (patch.space));
     patch = next;
     paces = pacesOf (patch);
     sunPace = sunPaceOf (patch);
@@ -155,6 +168,7 @@ void Engine::aim()
         places[i] = placeAt (patch.planets[i], paces[i], then);
     const auto pull = pullAt (patch, places);
     const auto rootHz = hzOf (root);
+    aimedHz = rootHz;
 
     for (size_t i = 0; i < maxPlanets; ++i)
     {
@@ -185,7 +199,8 @@ void Engine::aim()
         const auto f = 0.5 - 0.5 * std::cos ((pi * (jumpBlocks + 1 - jumpLeft)) / jumpBlocks);
         for (auto& v : voices)
         {
-            v.to.step = between (v.leaving.step, v.to.step, f);
+            // A new note does not wait for the planets.
+            v.to.step = between (v.leaving.step * rootHz / leavingHz, v.to.step, f);
             v.to.breathLeft = between (v.leaving.breathLeft, v.to.breathLeft, f);
             v.to.breathRight = between (v.leaving.breathRight, v.to.breathRight, f);
             for (size_t k = 0; k < numPartials; ++k)
@@ -225,14 +240,17 @@ void Engine::aimVoice (size_t index, const Sound& sound)
         {
             const auto f = std::min (sound.hz * (m + 1), 0.45 * rate);
             const auto g = std::tan ((pi * f) / rate);
-            const auto k = 1 / breathQ;
             auto& filter = voice.filters[(size_t) m];
-            filter.a1 = 1 / (1 + g * (g + k));
-            filter.a2 = g * filter.a1;
-            filter.a3 = g * filter.a2;
+            const auto oldG = filter.g, oldGain = filter.gain;
+            filter.tune (g);
             // Level out the power that gets through a band this narrow.
             const auto through = (pi * f) / breathQ / rate / 3;
-            filter.gain = (k * 0.7 / std::sqrt (power) * gains[m]) / std::sqrt (through);
+            filter.gain = (0.7 / breathQ / std::sqrt (power) * gains[m]) / std::sqrt (through);
+            // A new note: glide, keeping what rings in the filter as loud as it was.
+            filter.from = oldG > 0 && std::abs (g / oldG - 1) > retuned ? oldG : 0;
+            if (filter.from > 0)
+                for (auto& s : filter.s)
+                    s *= oldGain / filter.gain;
         }
         return;
     }
@@ -408,6 +426,12 @@ void Engine::addVoice (size_t index, float* left, float* right, int count)
         double out[] = { 0, 0 };
         for (auto& f : v.filters)
         {
+            if (f.from > 0)
+            {
+                const auto target = f.g;
+                f.tune (between (f.from, target, (double) (inBlock + i + 1) / block));
+                f.g = target;
+            }
             for (int c = 0; c < 2; ++c)
             {
                 auto* s = f.s + 2 * c;

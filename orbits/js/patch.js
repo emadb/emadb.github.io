@@ -91,7 +91,7 @@ export function parseProject(text) {
   patch.duration = Math.round(numberOr(raw.duration, { ...DURATION, value: patch.duration }));
   patch.sunAngle = turnOr0(raw.sunAngle);
   patch.sunPhase = turnOr0(raw.sunPhase);
-  if (Object.hasOwn(HARMONIES, raw.harmony)) patch.harmony = raw.harmony;
+  if (Object.keys(HARMONIES).includes(raw.harmony)) patch.harmony = raw.harmony;
   if (["pure", "equal"].includes(raw.tuning)) patch.tuning = raw.tuning;
   if (["loop", "fade"].includes(raw.ending)) patch.ending = raw.ending;
   if (Array.isArray(raw.planets)) {
@@ -101,7 +101,7 @@ export function parseProject(text) {
       phase: turnOr0(p.phase),
       year: numberOr(p.year, PLANET_SLIDERS.year),
       size: numberOr(p.size, PLANET_SLIDERS.size),
-      matter: Object.hasOwn(MATTERS, p.matter) ? p.matter : "harmonics",
+      matter: Object.keys(MATTERS).includes(p.matter) ? p.matter : "harmonics",
       spin: p.spin === -1 ? -1 : 1,
     }));
   }
