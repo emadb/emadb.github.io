@@ -1,6 +1,6 @@
 // Drawing the system from above, and the timeline of what it will do.
 
-import { HARMONIES, MATTERS, RINGS, ringRadius, placeAt, levelOf, closeness } from "./system.js";
+import { HARMONIES, MATTERS, RINGS, ringRadius, pacesOf, placeAt, levelOf, closeness, canBeat, envelopeAt } from "./system.js";
 
 const BG = "#0a0d13";
 const DIM = "#8490a3";
@@ -53,11 +53,12 @@ export function drawSystem(canvas, { patch, time, selected, dpr }) {
   g.fillStyle = glow;
   g.fillRect(cx - unit, cy - unit, 2 * unit, 2 * unit);
 
-  const places = patch.planets.map((p) => placeAt(patch, p, time));
+  const paces = pacesOf(patch);
+  const places = patch.planets.map((p, i) => placeAt(p, paces[i], time));
   for (let i = 0; i < places.length; i++) {
     for (let j = i + 1; j < places.length; j++) {
       const strength = patch.friction * closeness(places[i], places[j]);
-      if (strength < 0.01) continue;
+      if (strength < 0.01 || !canBeat(patch, patch.planets[i], patch.planets[j])) continue;
       g.strokeStyle = ACCENT;
       g.globalAlpha = Math.min(1, 0.15 + 1.6 * strength);
       g.lineWidth = (1 + 5 * strength) * dpr;
@@ -116,13 +117,6 @@ export function drawSystem(canvas, { patch, time, selected, dpr }) {
   });
 }
 
-function fadeAt({ ending, duration, fade }, t) {
-  if (ending === "loop") return 1;
-  const length = Math.min(fade, duration / 2);
-  const x = Math.max(0, Math.min(1, t / length, (duration - t) / length));
-  return 0.5 - 0.5 * Math.cos(Math.PI * x);
-}
-
 // One lane per planet, as thick as the planet is loud, with a mark wherever
 // two of them are close enough to beat.
 export function paintTimeline(canvas, { patch, selected, dpr }) {
@@ -150,17 +144,19 @@ export function paintTimeline(canvas, { patch, selected, dpr }) {
     g.fillStyle = "rgba(255, 255, 255, 0.05)";
     g.fillRect(0, 4 * dpr + selected * lane, width, lane);
   }
+  const paces = pacesOf(patch);
+  const beats = planets.map((a) => planets.map((b) => a !== b && canBeat(patch, a, b)));
   for (let px = 0; px < width; px++) {
     const t = ((px + 0.5) / width) * patch.duration;
-    const places = planets.map((p) => placeAt(patch, p, t));
-    const fade = fadeAt(patch, t);
+    const places = planets.map((p, i) => placeAt(p, paces[i], t));
+    const fade = envelopeAt(patch, t);
     planets.forEach((planet, i) => {
       const middle = 4 * dpr + (i + 0.5) * lane;
       const thick = Math.max(dpr * 0.5, levelOf(patch, planet, places[i].near) * fade * lane * 0.85);
       g.fillStyle = MATTERS[planet.matter].color;
       g.fillRect(px, middle - thick / 2, 1, thick);
       let strongest = 0;
-      for (let j = 0; j < places.length; j++) if (j !== i) strongest = Math.max(strongest, closeness(places[i], places[j]));
+      for (let j = 0; j < places.length; j++) if (beats[i][j]) strongest = Math.max(strongest, closeness(places[i], places[j]));
       if (strongest * patch.friction > 0.02) {
         g.globalAlpha = Math.min(1, 0.2 + 2 * strongest * patch.friction);
         g.fillStyle = ACCENT;

@@ -3,7 +3,7 @@
 
 import {
   HARMONIES, MATTERS, MAX_PLANETS, RINGS, DURATION,
-  ratioOf, rootHz, ringRadius, yearOf, turnsAt, placeAt,
+  ratioOf, rootHz, ringRadius, pacesOf, sunPaceOf, placeAt, phasingAt,
 } from "./system.js";
 import {
   SLIDERS, PLANET_SLIDERS, ROOTS, noteName, formatSeconds, clamp,
@@ -14,7 +14,8 @@ import { geometry, planetRadius, drawSystem, paintTimeline, drawTimeline } from 
 
 const LOG_STEPS = 1000;
 const UNDO_LIMIT = 100;
-const GESTURE_MS = 700; // edits closer together than this undo as one
+const GESTURE_MS = 700; // the same control again within this time undoes as one
+const DRAG_THRESHOLD = 3; // CSS pixels
 
 const $ = (id) => document.getElementById(id);
 const player = createPlayer();
@@ -23,10 +24,10 @@ const state = {
   patch: defaultPatch(),
   selected: 0,
   time: 0, // where playback is, or will start from
-  drag: null, // { planet, pointerId, x, y } in system units
+  drag: null, // { planet, pointerId, x, y, grabX, grabY, moved } in system units
   exporting: null, // { worker }
   past: [], // earlier patches, as JSON
-  editedAt: -Infinity,
+  gesture: null, // { key, at } of the latest edit
 };
 
 function setStatus(text, isError = false) {
@@ -45,25 +46,36 @@ function now() {
   return ending === "loop" ? player.time() % duration : Math.min(player.time(), duration);
 }
 
+const paceOf = (planet) => pacesOf(state.patch)[state.patch.planets.indexOf(planet)];
+
 // Put a planet at an angle at this moment, whatever that makes its angle at
 // the start of the piece.
 function putAt(planet, turns) {
-  planet.angle = wrap(turns - (planet.spin * now()) / yearOf(state.patch, planet.year));
+  planet.angle = wrap(turns - paceOf(planet) * now());
 }
 
 // Every edit goes through here. Changing how fast things turn must not throw
-// the planets across the sky: they carry on from where they are.
-function change(edit) {
+// the planets across the sky: they carry on from where they are. `gesture`
+// names a continuous action, whose steps are undone together.
+function change(edit, gesture = null) {
   const time = now();
   const { patch } = state;
-  remember();
+  const saved = JSON.stringify(patch);
   const { ending, duration } = patch;
-  const before = new Map(patch.planets.map((p) => [p, { turns: turnsAt(patch, p, time), pace: p.spin / yearOf(patch, p.year) }]));
+  const oldPaces = pacesOf(patch);
+  const before = new Map(patch.planets.map((p, i) => [p, { angle: p.angle, pace: oldPaces[i] }]));
+  const sunPace = sunPaceOf(patch);
   edit(patch);
-  for (const p of patch.planets) {
+  const paces = pacesOf(patch);
+  patch.planets.forEach((p, i) => {
     const was = before.get(p);
-    if (was && was.pace !== p.spin / yearOf(patch, p.year)) p.angle = wrap(was.turns - (p.spin * time) / yearOf(patch, p.year));
-  }
+    // An edit that placed the planet itself has already seen to this.
+    if (was && was.pace !== paces[i] && was.angle === p.angle) p.angle = wrap(was.angle + (was.pace - paces[i]) * time);
+  });
+  if (sunPace !== sunPaceOf(patch)) patch.sunAngle = wrap(patch.sunAngle + (sunPace - sunPaceOf(patch)) * time);
+  if (JSON.stringify(patch) === saved) return;
+  remember(saved, gesture);
+  setStatus("");
   settle(time, ending !== patch.ending || duration !== patch.duration);
 }
 
@@ -74,30 +86,40 @@ function settle(time, reshaped) {
   state.selected = clamp(state.selected, 0, Math.max(0, patch.planets.length - 1));
   if (reshaped) {
     const place = time < patch.duration ? time : 0;
-    if (player.playing() && player.time() !== place) seek(place);
-    else state.time = place;
+    if (player.wanted() && player.time() !== place) {
+      // The old voice is left as it was, to fade out in peace.
+      seek(place);
+      refreshInspector();
+      scheduleRepaint();
+      return;
+    }
+    state.time = place;
   }
   player.update(patch);
   refreshInspector();
   scheduleRepaint();
 }
 
-function remember() {
+function remember(saved, key) {
   const at = performance.now();
-  if (at - state.editedAt > GESTURE_MS) {
-    state.past.push(JSON.stringify(state.patch));
+  const { gesture } = state;
+  const goesOn = key !== null && gesture?.key === key && (key === state.drag || at - gesture.at < GESTURE_MS);
+  if (!goesOn) {
+    state.past.push(saved);
     if (state.past.length > UNDO_LIMIT) state.past.shift();
   }
-  state.editedAt = at;
+  state.gesture = { key, at };
 }
 
 function undo() {
   if (!state.past.length) return;
   const time = now();
+  const { ending, duration } = state.patch;
   state.patch = JSON.parse(state.past.pop());
   state.drag = null;
-  state.editedAt = -Infinity;
-  settle(time, true);
+  state.gesture = null;
+  setStatus("");
+  settle(time, ending !== state.patch.ending || duration !== state.patch.duration);
 }
 
 const selectedPlanet = () => state.patch.planets[state.selected];
@@ -115,8 +137,8 @@ function addPlanet(ring, turns) {
   }
   change((patch) => {
     const planet = newPlanet(ring, 0);
-    putAt(planet, turns);
     patch.planets.push(planet);
+    putAt(planet, turns);
     state.selected = patch.planets.length - 1;
   });
 }
@@ -130,8 +152,10 @@ function removePlanet() {
 
 async function play() {
   setStatus("");
+  const started = player.play(() => state.patch, state.time);
+  refreshTransport();
   try {
-    await player.play(() => state.patch, state.time);
+    await started;
   } catch {
     setStatus("This browser could not start the audio engine.", true);
   }
@@ -148,13 +172,13 @@ function pause() {
 
 function seek(time) {
   state.time = time;
-  if (player.playing()) play();
+  if (player.wanted()) play();
   requestDraw();
 }
 
 function refreshTransport() {
-  $("btn-play").textContent = player.playing() ? "Pause" : "Play";
-  $("btn-export").textContent = state.exporting ? "Cancel Export" : "Export WAV";
+  $("btn-play").textContent = player.wanted() ? "Pause" : "Play";
+  $("btn-export").textContent = state.exporting ? `Cancel (${Math.round(100 * state.exporting.progress)}%)` : "Export WAV";
 }
 
 /* ---------- drawing ---------- */
@@ -193,7 +217,7 @@ function draw() {
     pause();
     state.time = 0;
   }
-  if (state.drag) followPointer();
+  if (state.drag?.moved) followPointer();
   paintFrame();
   if (player.playing()) requestDraw();
 }
@@ -239,8 +263,9 @@ function planetUnder({ x, y, unit }) {
   const time = now();
   let best = -1;
   let bestDistance = Infinity;
+  const paces = pacesOf(patch);
   patch.planets.forEach((planet, i) => {
-    const place = placeAt(patch, planet, time);
+    const place = placeAt(planet, paces[i], time);
     const d = Math.hypot(place.x - x, place.y - y) * unit;
     if (d < planetRadius(planet.size) + 8 && d <= bestDistance) { best = i; bestDistance = d; }
   });
@@ -255,7 +280,7 @@ function followPointer() {
   change(() => {
     planet.ring = ring;
     putAt(planet, turns);
-  });
+  }, state.drag);
 }
 
 systemCanvas.addEventListener("pointerdown", (e) => {
@@ -265,15 +290,18 @@ systemCanvas.addEventListener("pointerdown", (e) => {
   if (index < 0) return;
   select(index);
   systemCanvas.setPointerCapture(e.pointerId);
-  state.drag = { planet: state.patch.planets[index], pointerId: e.pointerId, ...position, moved: false };
-  // Until it is actually moved, only keep it from drifting away.
-  const { x, y } = placeAt(state.patch, state.drag.planet, now());
-  Object.assign(state.drag, { x, y, grabX: x - position.x, grabY: y - position.y });
+  const planet = state.patch.planets[index];
+  const { x, y } = placeAt(planet, paceOf(planet), now());
+  state.drag = {
+    planet, pointerId: e.pointerId, x, y, grabX: x - position.x, grabY: y - position.y,
+    clientX: e.clientX, clientY: e.clientY, moved: false,
+  };
 });
 systemCanvas.addEventListener("pointermove", (e) => {
   const { drag } = state;
   const position = pointerPosition(e);
   if (drag?.pointerId === e.pointerId) {
+    if (Math.hypot(e.clientX - drag.clientX, e.clientY - drag.clientY) >= DRAG_THRESHOLD) drag.moved = true;
     drag.x = position.x + drag.grabX;
     drag.y = position.y + drag.grabY;
     requestDraw();
@@ -286,21 +314,26 @@ for (const type of ["pointerup", "pointercancel"]) {
     if (state.drag?.pointerId === e.pointerId) state.drag = null;
   });
 }
+// A finger on a planet moves the planet; anywhere else it scrolls the page.
+systemCanvas.addEventListener("touchstart", (e) => {
+  if (planetUnder(pointerPosition(e.changedTouches[0])) >= 0) e.preventDefault();
+}, { passive: false });
 systemCanvas.addEventListener("dblclick", (e) => {
   const position = pointerPosition(e);
   if (planetUnder(position) < 0) addPlanet(ringNear(position), turnsOf(position));
 });
 
-systemCanvas.addEventListener("keydown", (e) => {
+window.addEventListener("keydown", (e) => {
+  if (e.target !== systemCanvas && e.target !== document.body) return;
   const planet = selectedPlanet();
   const rings = { ArrowUp: 1, ArrowDown: -1 }[e.key];
   const turns = { ArrowLeft: -1 / 48, ArrowRight: 1 / 48 }[e.key];
   if (!planet || !(rings || turns)) return;
   e.preventDefault();
-  change((patch) => {
+  change(() => {
     if (rings) planet.ring = clamp(planet.ring + rings, 0, RINGS - 1);
-    else putAt(planet, turnsAt(patch, planet, now()) + turns);
-  });
+    else planet.angle = wrap(planet.angle + turns);
+  }, `arrows ${state.selected}`);
 });
 
 let seeking = null; // pointer id
@@ -312,7 +345,7 @@ function seekTo(e) {
 $("timeline").addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
   seekTo(e);
-  if (player.playing()) return; // sound follows clicks, not drags
+  if (player.wanted()) return; // sound follows clicks, not drags
   seeking = e.pointerId;
   $("timeline").setPointerCapture(e.pointerId);
 });
@@ -339,7 +372,7 @@ function buildSliders(attribute, specs, target) {
       input.id = `slider-${id}`;
       input.addEventListener("input", () => {
         const value = fromSlider(spec, Number(input.value));
-        change(() => { target()[id] = value; });
+        change(() => { target()[id] = value; }, `${id} ${state.selected}`);
       });
       row.append(input);
       slot.append(row);
@@ -394,7 +427,7 @@ function refreshInspector() {
   $("retrograde").checked = planet.spin < 0;
   const hz = rootHz(patch.root) * ratioOf(patch, planet.ring);
   $("planet-readout").textContent = `${HARMONIES[patch.harmony].ratios[planet.ring].join("/")} · ${hz.toFixed(1)} Hz`;
-  const year = yearOf(patch, planet.year);
+  const year = 1 / Math.abs(paceOf(planet));
   $("year-readout").textContent = patch.ending === "loop"
     ? `${Math.round(patch.duration / year)} × ${formatSeconds(year)} in the loop`
     : `goes around in ${formatSeconds(year)}`;
@@ -443,7 +476,6 @@ $("btn-remove").addEventListener("click", removePlanet);
 $("btn-undo").addEventListener("click", undo);
 $("btn-invent").addEventListener("click", () => {
   state.selected = 0;
-  state.editedAt = -Infinity; // each one can be gone back to
   change((patch) => { patch.planets = inventPlanets(); });
 });
 
@@ -475,11 +507,14 @@ function exportWav() {
   const worker = new Worker(new URL("./export-worker.js", import.meta.url), { type: "module" });
   const pieces = [];
   const filename = `${fileStem()}.wav`;
-  state.exporting = { worker };
-  setStatus("Exporting… 0%");
+  state.exporting = { worker, progress: 0 };
+  setStatus("");
   worker.onmessage = ({ data }) => {
     if (data.piece) pieces.push(data.piece);
-    if (data.progress) setStatus(`Exporting… ${Math.round(data.progress * 100)}%`);
+    if (data.progress) {
+      state.exporting.progress = data.progress;
+      refreshTransport();
+    }
     if (!data.done) return;
     endExport();
     download(new Blob(pieces, { type: "audio/wav" }), filename);
@@ -499,7 +534,7 @@ async function loadProject(file) {
     const { name, patch } = parseProject(await file.text());
     player.stop();
     $("project-name").value = name;
-    Object.assign(state, { patch, selected: 0, time: 0, drag: null, past: [], editedAt: -Infinity });
+    Object.assign(state, { patch, selected: 0, time: 0, drag: null, past: [], gesture: null });
     setStatus("");
   } catch (err) {
     setStatus(err.message, true);
@@ -510,11 +545,20 @@ async function loadProject(file) {
   scheduleRepaint();
 }
 
-$("btn-play").addEventListener("click", () => (player.playing() ? pause() : play()));
+$("btn-play").addEventListener("click", () => (player.wanted() ? pause() : play()));
 $("btn-rewind").addEventListener("click", () => seek(0));
 $("btn-here").addEventListener("click", () => {
   const time = now();
-  change((patch) => { for (const p of patch.planets) p.angle = wrap(turnsAt(patch, p, time)); });
+  change((patch) => {
+    const paces = pacesOf(patch);
+    const { phases } = phasingAt(patch, time);
+    patch.planets.forEach((p, i) => {
+      p.angle = wrap(p.angle + paces[i] * time);
+      p.phase = phases[i];
+    });
+    patch.sunAngle = wrap(patch.sunAngle + sunPaceOf(patch) * time);
+    patch.sunPhase = phases[MAX_PLANETS];
+  });
   seek(0);
   setStatus("The piece now starts from this moment.");
 });
@@ -560,7 +604,7 @@ window.addEventListener("keydown", (e) => {
   if (e.code !== "Space" || e.repeat || e.target.closest?.(USES_SPACE)) return;
   e.preventDefault();
   if (e.target.matches?.("input[type=number]")) e.target.blur(); // takes in what was typed
-  if (player.playing()) pause();
+  if (player.wanted()) pause();
   else play();
 });
 

@@ -4,7 +4,7 @@
 // Fifty times a second it asks system.js where everything is, and glides
 // every level and pitch to its new value over the following 20 ms.
 
-import { CONTROL_RATE, MAX_PLANETS, placeAt, levelOf, pullAt, ratioOf, rootHz, yearOf } from "./system.js";
+import { CONTROL_RATE, MAX_PLANETS, pacesOf, sunPaceOf, placeAt, levelOf, pullAt, ratioOf, rootHz, envelopeAt, phasingAt } from "./system.js";
 import { Space, tailSeconds } from "./space.js";
 
 const PARTIALS = 14;
@@ -15,9 +15,9 @@ const BREATH_MODES = 3;
 const BREATH_GAINS = [1, 0.45, 0.25];
 const OUTPUT_GAIN = 0.42;
 const KNEE = 0.7; // where the output starts to round off
+const NUDGE_SECONDS = 1;
 
 const SUN = MAX_PLANETS; // voice index
-const SUN_YEAR = 47;
 const SUN_NEAR = 0.6;
 
 const sine = new Float32Array(TABLE_SIZE + 1);
@@ -43,6 +43,7 @@ function createVoice(seed) {
   return {
     seed,
     phase: 0,
+    nudge: 0, // added to every step while catching up with the phase it should have
     step: 0, stepTo: 0, // cycles per sample
     left: new Float64Array(PARTIALS), leftTo: new Float64Array(PARTIALS),
     right: new Float64Array(PARTIALS), rightTo: new Float64Array(PARTIALS),
@@ -54,18 +55,21 @@ function createVoice(seed) {
 }
 
 export class Engine {
-  // `tuning` corrects each voice's pitch by a hair so that a loop closes;
-  // see closeLoop.
-  constructor(patch, sampleRate, { startSeconds = 0, tuning = null } = {}) {
+  // `phasing` is phasingAt(patch, startSeconds).
+  constructor(patch, sampleRate, { startSeconds, phasing }) {
     this.sampleRate = sampleRate;
     this.block = sampleRate / CONTROL_RATE;
     this.position = Math.round(startSeconds * CONTROL_RATE) * this.block; // in samples
-    this.tuning = tuning;
     this.voices = Array.from({ length: MAX_PLANETS + 1 }, (_, i) => createVoice(i + 1));
+    this.tuning = phasing.tuning;
+    this.voices.forEach((v, i) => { v.phase = phasing.phases[i]; });
+    this.nudgeLeft = 0; // blocks
+    this.pendingPhasing = null;
     this.pull = new Float64Array(MAX_PLANETS);
     this.space = new Space(sampleRate);
     this.nextPatch = null;
     this.takePatch(patch);
+    this.previous = patch;
     this.aim(this.position / sampleRate);
     this.arrive();
   }
@@ -75,21 +79,43 @@ export class Engine {
     this.nextPatch = patch;
   }
 
+  // Editing while playing leaves the voices in phases of their own. This
+  // brings them, over a second, to where they would be had the patch been
+  // like this from the start. `phasing` is for the moment `time`, which has
+  // to be still to come.
+  setPhasing(phasing, time) {
+    this.pendingPhasing = { ...phasing, position: Math.round(time * CONTROL_RATE) * this.block };
+  }
+
+  takePhasing({ tuning, phases }) {
+    this.tuning = tuning;
+    const samples = NUDGE_SECONDS * this.sampleRate;
+    this.voices.forEach((v, i) => {
+      const behind = phases[i] - v.phase;
+      v.nudge = (behind - Math.round(behind)) / samples;
+    });
+    this.nudgeLeft = NUDGE_SECONDS * CONTROL_RATE;
+  }
+
   takePatch(patch) {
     this.patch = patch;
+    this.paces = pacesOf(patch);
+    this.sunPace = sunPaceOf(patch);
     this.space.setAmount(patch.space);
     // Fuller systems are turned down, though not to the point of all
     // sounding equally loud.
     let power = patch.sun ** 3;
     for (const p of patch.planets) power += p.size ** 3;
-    this.volumeTo = (OUTPUT_GAIN * patch.volume * patch.volume) / Math.sqrt(Math.max(1, power));
+    this.mixTo = 1 / Math.sqrt(Math.max(1, power));
+    this.volumeTo = OUTPUT_GAIN * patch.volume ** 2;
     this.driveTo = 1 + 11 * patch.drive ** 2;
   }
 
   // Set every target for the end of the coming block.
   aim(time) {
     const { patch } = this;
-    const places = patch.planets.map((planet) => placeAt(patch, planet, time));
+    const places = patch.planets.map((planet, i) => placeAt(planet, this.paces[i], time));
+    this.space.aim(time, patch.ending === "loop" ? patch.duration : 0);
     pullAt(patch, places, this.pull);
     const root = rootHz(patch.root);
     for (let i = 0; i < MAX_PLANETS; i++) {
@@ -105,7 +131,7 @@ export class Engine {
       });
     }
     this.aimVoice(SUN, {
-      hz: root, level: patch.sun ** 1.5, matter: "harmonics", near: SUN_NEAR, turns: time / yearOf(patch, SUN_YEAR), pan: 0,
+      hz: root, level: patch.sun ** 1.5, matter: "harmonics", near: SUN_NEAR, turns: patch.sunAngle + this.sunPace * time, pan: 0,
     });
   }
 
@@ -118,7 +144,7 @@ export class Engine {
   aimVoice(index, { hz, level, matter, near, turns, pan }) {
     const voice = this.voices[index];
     const { sampleRate, patch } = this;
-    const tuned = hz * (this.tuning ? this.tuning[index] : 1);
+    const tuned = hz * this.tuning[index];
     voice.stepTo = tuned / sampleRate;
     this.silence(voice);
     const angle = ((1 + 0.85 * pan) * Math.PI) / 4;
@@ -128,6 +154,9 @@ export class Engine {
     if (matter === "breath") {
       voice.breathLeftTo = left;
       voice.breathRightTo = right;
+      const shine = 0.3 + 1.7 * patch.brightness * near;
+      const gains = BREATH_GAINS.map((gain, m) => (m === 0 ? gain : gain * shine));
+      const norm = 0.7 / Math.hypot(...gains);
       voice.filters.forEach((filter, m) => {
         const f = Math.min(tuned * (m + 1), 0.45 * sampleRate);
         const g = Math.tan((Math.PI * f) / sampleRate);
@@ -137,8 +166,7 @@ export class Engine {
         filter.a3 = g * filter.a2;
         // Level out the power that gets through a band this narrow.
         const through = (Math.PI * f) / BREATH_Q / sampleRate / 3;
-        const shine = m === 0 ? 1 : BREATH_GAINS[m] * (0.3 + 1.7 * patch.brightness * near);
-        filter.gain = (k * 0.7 * shine) / Math.sqrt(through);
+        filter.gain = (k * norm * gains[m]) / Math.sqrt(through);
       });
       return;
     }
@@ -171,6 +199,7 @@ export class Engine {
       v.breathLeft = v.breathLeftTo;
       v.breathRight = v.breathRightTo;
     }
+    this.mix = this.mixTo;
     this.volume = this.volumeTo;
     this.drive = this.driveTo;
     this.space.arrive();
@@ -193,9 +222,15 @@ export class Engine {
 
   arriveAtBlock() {
     this.arrive();
+    this.previous = this.patch;
     if (this.nextPatch) {
       this.takePatch(this.nextPatch);
       this.nextPatch = null;
+    }
+    if (this.nudgeLeft && --this.nudgeLeft === 0) for (const v of this.voices) v.nudge = 0;
+    if (this.pendingPhasing && this.position >= this.pendingPhasing.position) {
+      if (this.position === this.pendingPhasing.position) this.takePhasing(this.pendingPhasing);
+      this.pendingPhasing = null;
     }
     this.aim(this.position / this.sampleRate + 1 / CONTROL_RATE);
     for (const v of this.voices) {
@@ -215,14 +250,21 @@ export class Engine {
       const f = (inBlock + i) / block;
       const drive = this.drive + (this.driveTo - this.drive) * f;
       const volume = this.volume + (this.volumeTo - this.volume) * f;
+      const mix = this.mix + (this.mixTo - this.mix) * f;
       const n = offset + i;
+      const inLeft = outLeft[n] * mix;
+      const inRight = outRight[n] * mix;
       // Harder drive adds more grit than loudness.
       const push = 0.5 * drive;
       const makeup = 1 / Math.tanh(push) / (1 + 0.6 * Math.log(drive));
-      const dryLeft = drive > 1.0001 ? this.mixDrive(outLeft[n], push, makeup, drive) : outLeft[n];
-      const dryRight = drive > 1.0001 ? this.mixDrive(outRight[n], push, makeup, drive) : outRight[n];
+      const dryLeft = drive > 1.0001 ? this.mixDrive(inLeft, push, makeup, drive) : inLeft;
+      const dryRight = drive > 1.0001 ? this.mixDrive(inRight, push, makeup, drive) : inRight;
       space.run(dryLeft, dryRight, f);
-      const envelope = this.envelopeAt(this.position + i);
+      let envelope = envelopeAt(this.patch, (this.position + i) / this.sampleRate);
+      if (this.previous !== this.patch) {
+        const was = envelopeAt(this.previous, (this.position + i) / this.sampleRate);
+        envelope = was + (envelope - was) * f;
+      }
       outLeft[n] = soften(space.left * volume) * envelope;
       outRight[n] = soften(space.right * volume) * envelope;
     }
@@ -235,15 +277,6 @@ export class Engine {
     return x + wet * (makeup * Math.tanh(push * x) - x);
   }
 
-  envelopeAt(position) {
-    const { ending, duration, fade } = this.patch;
-    if (ending === "loop") return 1;
-    const t = position / this.sampleRate;
-    const length = Math.min(fade, duration / 2);
-    const x = Math.max(0, Math.min(1, t / length, (duration - t) / length));
-    return 0.5 - 0.5 * Math.cos(Math.PI * x);
-  }
-
   addVoice(v, outLeft, outRight, offset, count, inBlock) {
     const { block } = this;
     const slope = (v.stepTo - v.step) / block;
@@ -252,7 +285,7 @@ export class Engine {
       let phase = v.phase;
       for (let i = 0; i < count; i++) {
         phases[i] = phase;
-        phase += v.step + slope * (inBlock + i);
+        phase += v.step + v.nudge + slope * (inBlock + i);
         phase -= Math.floor(phase);
       }
       v.phase = phase;
@@ -272,7 +305,7 @@ export class Engine {
         }
       }
     } else {
-      v.phase += count * v.step + slope * (count * inBlock + (count * (count - 1)) / 2);
+      v.phase += count * (v.step + v.nudge) + slope * (count * inBlock + (count * (count - 1)) / 2);
       v.phase -= Math.floor(v.phase);
     }
 
@@ -309,33 +342,13 @@ export class Engine {
   }
 }
 
-// In a loop, each voice must also complete a whole number of cycles, bends
-// included. Count the cycles it would make and return the tiny correction -
-// at most half a cycle over the whole duration - that makes them whole.
-export function closeLoop(patch) {
-  const steps = patch.duration * CONTROL_RATE;
-  const sums = new Float64Array(MAX_PLANETS);
-  const pull = new Float64Array(MAX_PLANETS);
-  for (let s = 0; s < steps; s++) {
-    const time = s / CONTROL_RATE;
-    pullAt(patch, patch.planets.map((p) => placeAt(patch, p, time)), pull);
-    for (let i = 0; i < patch.planets.length; i++) sums[i] += 2 ** (pull[i] / 1200);
-  }
-  const correct = (cycles) => Math.max(1, Math.round(cycles)) / cycles;
-  const root = rootHz(patch.root);
-  const tuning = new Float64Array(MAX_PLANETS + 1).fill(1);
-  patch.planets.forEach((p, i) => { tuning[i] = correct((root * ratioOf(patch, p.ring) * sums[i]) / CONTROL_RATE); });
-  tuning[SUN] = correct(root * patch.duration);
-  return tuning;
-}
-
 // Everything needed to render a patch to a file from its first sample. A loop
 // starts early enough for the reverb to be already full of its own ending.
 export function createRender(patch, sampleRate) {
-  if (patch.ending !== "loop") return new Engine(patch, sampleRate);
-  const warmUp = Math.ceil(1.6 * tailSeconds(patch.space)) + 3;
-  const engine = new Engine(patch, sampleRate, { startSeconds: -warmUp, tuning: closeLoop(patch) });
-  const scratch = new Float32Array(sampleRate);
-  for (let s = 0; s < warmUp; s++) engine.process(scratch, scratch.slice());
+  const warmUp = patch.ending === "loop" ? Math.ceil(1.6 * tailSeconds(patch.space)) + 3 : 0;
+  const engine = new Engine(patch, sampleRate, { startSeconds: -warmUp, phasing: phasingAt(patch, -warmUp) });
+  const left = new Float32Array(sampleRate);
+  const right = new Float32Array(sampleRate);
+  for (let s = 0; s < warmUp; s++) engine.process(left, right);
   return engine;
 }

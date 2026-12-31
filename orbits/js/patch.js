@@ -31,11 +31,12 @@ export const noteName = (note) => `${NOTE_NAMES[note % 12]}${Math.floor(note / 1
 
 export const PROJECT_VERSION = "orbits/v1";
 
-const planet = (ring, angle, year, size, matter, spin = 1) => ({ ring, angle, year, size, matter, spin });
+// `angle` and `phase` are where a planet and its sound wave are at the start.
+const planet = (ring, angle, year, size, matter, spin = 1) => ({ ring, angle, phase: 0, year, size, matter, spin });
 
 export function defaultPatch() {
   const patch = {
-    root: 38, harmony: "open", tuning: "pure", ending: "loop", duration: 120,
+    root: 38, harmony: "open", tuning: "pure", ending: "loop", duration: 120, sunAngle: 0, sunPhase: 0,
     planets: [
       planet(0, 0.55, 53, 0.7, "sine"),
       planet(1, 0.1, 37, 0.7, "harmonics"),
@@ -55,11 +56,12 @@ export function inventPlanets() {
   const rings = Array.from({ length: RINGS }, (_, i) => i).sort(() => Math.random() - 0.5);
   const count = 4 + Math.floor(Math.random() * 3);
   // Usually one shared orbit, for the beating.
-  if (Math.random() < 0.7) rings.splice(1, 0, rings[0]);
+  const shared = Math.random() < 0.7 ? rings[0] : -1;
+  if (shared >= 0) rings.splice(1, 0, shared);
   return rings.slice(0, count).sort((a, b) => a - b).map((ring) => planet(
     ring, Math.random(), Math.round(18 * 8 ** Math.random()),
     0.35 + 0.5 * Math.random() * (1 - ring / 16),
-    pick(["sine", "harmonics", "harmonics", "breath"]), Math.random() < 0.65 ? 1 : -1,
+    pick(ring === shared ? ["sine", "harmonics"] : ["sine", "harmonics", "harmonics", "breath"]), Math.random() < 0.65 ? 1 : -1,
   ));
 }
 
@@ -67,6 +69,7 @@ export const newPlanet = (ring, angle) => planet(ring, angle, 60, 0.6, "harmonic
 
 const isNumber = (v) => typeof v === "number" && Number.isFinite(v);
 export const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+const turnOr0 = (v) => (isNumber(v) ? v - Math.floor(v) : 0);
 const numberOr = (v, { min, max, value }) => (isNumber(v) ? clamp(v, min, max) : value);
 
 // Project files are plain text people may edit: anything missing or
@@ -86,13 +89,16 @@ export function parseProject(text) {
   for (const [id, spec] of Object.entries(SLIDERS)) patch[id] = numberOr(raw[id], spec);
   patch.root = Math.round(numberOr(raw.root, { ...ROOTS, value: patch.root }));
   patch.duration = Math.round(numberOr(raw.duration, { ...DURATION, value: patch.duration }));
+  patch.sunAngle = turnOr0(raw.sunAngle);
+  patch.sunPhase = turnOr0(raw.sunPhase);
   if (Object.hasOwn(HARMONIES, raw.harmony)) patch.harmony = raw.harmony;
   if (["pure", "equal"].includes(raw.tuning)) patch.tuning = raw.tuning;
   if (["loop", "fade"].includes(raw.ending)) patch.ending = raw.ending;
   if (Array.isArray(raw.planets)) {
     patch.planets = raw.planets.filter((p) => p && typeof p === "object").slice(0, MAX_PLANETS).map((p) => ({
       ring: Math.round(numberOr(p.ring, { min: 0, max: RINGS - 1, value: 0 })),
-      angle: isNumber(p.angle) ? p.angle - Math.floor(p.angle) : 0,
+      angle: turnOr0(p.angle),
+      phase: turnOr0(p.phase),
       year: numberOr(p.year, PLANET_SLIDERS.year),
       size: numberOr(p.size, PLANET_SLIDERS.size),
       matter: Object.hasOwn(MATTERS, p.matter) ? p.matter : "harmonics",
