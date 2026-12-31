@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tape Loop</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="wordmark">
+      <span class="wordmark-glyph" aria-hidden="true"></span>
+      <span class="wordmark-text">Tape Loop</span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section id="loop-zone" class="canvas-zone loop-zone" aria-label="Loop">
+      <canvas id="loop-canvas" aria-label="Waveform of the loop, before and after the tape"></canvas>
+      <div id="loop-name" class="zone-label mono"></div>
+      <div id="loop-empty" class="empty-state">
+        <p>No loop loaded.</p>
+        <p>Drop a loop anywhere on the page: drums, chords, voice, anything up to 60 seconds.</p>
+      </div>
+    </section>
+
+    <section class="canvas-zone tape-zone" aria-label="Tape">
+      <canvas id="tape-canvas" aria-label="Pitch and level of the tape along the loop"></canvas>
+      <div id="tape-empty" class="empty-state">
+        <p>What the tape does will appear here.</p>
+        <p>The line is its pitch; what hangs from the top is level lost.</p>
+      </div>
+    </section>
+
+    <aside class="inspector" aria-label="Tape settings">
+      <div class="segmented" role="radiogroup" aria-label="What to hear" title="Press O to switch">
+        <label><input id="hear-tape" type="radio" name="hear"><span>Tape</span></label>
+        <label><input id="hear-original" type="radio" name="hear"><span>Original</span></label>
+      </div>
+
+      <h2 class="field-group">Machine</h2>
+      <div id="machines" class="machines"></div>
+
+      <h2 class="field-group">Warmth</h2>
+      <div data-sliders="drive body highs"></div>
+
+      <h2 class="field-group">Dirt</h2>
+      <div data-sliders="wow flutter hiss wear"></div>
+      <div class="field-row">
+        <button id="btn-tape" class="btn" title="Same settings, different accidents">Another tape</button>
+        <input id="tape" type="number" min="1" max="9999" step="1" aria-label="Tape number">
+      </div>
+
+      <h2 class="field-group">Output</h2>
+      <div data-sliders="mix"></div>
+      <p id="trim" class="hint"></p>
+    </aside>
+  </main>
+
+  <footer class="transport">
+    <button id="btn-open" class="btn">Open Loop</button>
+    <span class="transport-divider"></span>
+    <button id="btn-play" class="btn btn-primary" title="Space">Play</button>
+    <div id="time-readout" class="time-readout mono">0.00 s</div>
+    <span id="status" class="status" role="status" aria-live="polite"></span>
+    <button id="btn-export" class="btn">Export WAV</button>
+    <input id="file-loop" type="file" accept="audio/*,.wav" hidden>
+  </footer>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

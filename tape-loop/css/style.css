@@ -1,0 +1,231 @@
+/* Tape Loop — base styles
+   The loop fills the left side with the state of the tape below it, and the
+   inspector sits on the right. Orange is what has been through the tape;
+   grey is the original. */
+
+:root {
+  color-scheme: dark;
+
+  --bg-canvas: #0a0d13;
+  --bg-deep: #10141c;
+  --panel: #171c26;
+  --line: #2a3242;
+  --ink: #c8d0dc;
+  --ink-dim: #8490a3;
+  --accent: #f0975a;
+  --accent-ink: #2a1405;
+  --danger: #e0716a;
+
+  --font-ui: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+[hidden] { display: none !important; }
+
+body {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  background: var(--bg-deep);
+  color: var(--ink);
+  font: 14px/1.4 var(--font-ui);
+  overflow: hidden;
+}
+
+.mono { font-family: var(--font-mono); }
+
+/* ---------- top bar ---------- */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wordmark { display: flex; align-items: center; gap: 10px; }
+
+.wordmark-glyph {
+  width: 24px;
+  height: 16px;
+  border: 1.5px solid var(--ink-dim);
+  border-radius: 3px;
+  background:
+    radial-gradient(circle at 6px 6.5px, var(--accent) 0 2.5px, transparent 3px),
+    radial-gradient(circle at 15px 6.5px, var(--accent) 0 2.5px, transparent 3px);
+}
+
+.wordmark-text { font-weight: 600; letter-spacing: 0.04em; font-size: 15px; }
+
+/* ---------- workspace ---------- */
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-rows: minmax(0, 1fr) 150px;
+  grid-template-areas:
+    "loop inspector"
+    "tape inspector";
+  min-height: 0;
+}
+
+.canvas-zone { position: relative; min-width: 0; min-height: 0; background: var(--bg-canvas); }
+.canvas-zone canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.canvas-zone.drop::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 2px dashed var(--accent);
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+.loop-zone { grid-area: loop; border-bottom: 1px solid var(--line); }
+.tape-zone { grid-area: tape; }
+.canvas-zone canvas { cursor: pointer; }
+
+.zone-label:empty { display: none; }
+.zone-label {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  max-width: 60%;
+  padding: 1px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 3px;
+  background: rgba(10, 13, 19, 0.75);
+  color: var(--ink);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.empty-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+  color: var(--ink-dim);
+  font-size: 13px;
+  pointer-events: none;
+}
+.empty-state p:first-child { color: var(--ink); font-size: 14px; font-weight: 500; }
+
+/* ---------- inspector ---------- */
+
+.inspector {
+  grid-area: inspector;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.segmented label { position: relative; cursor: pointer; }
+.segmented input { position: absolute; opacity: 0; }
+.segmented span { display: block; padding: 6px; text-align: center; font-size: 13px; color: var(--ink-dim); }
+.segmented input:checked + span { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.segmented input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: -3px; }
+
+.machines { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.machines .btn { padding: 8px 6px; font-size: 12px; }
+.machines .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
+.field-group {
+  margin: 18px 0 10px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+.field-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.field-row .btn { flex: 1; }
+.field-row input { flex: 0 0 76px; min-width: 0; }
+.field-name { font-size: 12px; color: var(--ink-dim); }
+.hint { min-height: 1.4em; font-size: 12px; color: var(--ink-dim); }
+
+.slider-row { display: block; margin-bottom: 10px; }
+.slider-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 3px; }
+.slider-value { font-size: 12px; font-variant-numeric: tabular-nums; }
+
+input[type="range"] { width: 100%; height: 4px; accent-color: var(--accent); cursor: pointer; }
+
+input[type="number"] {
+  padding: 4px 6px;
+  background: var(--bg-canvas);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: 13px var(--font-mono);
+}
+
+/* ---------- transport ---------- */
+
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+}
+.transport-divider { width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
+.time-readout { font-size: 13px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+
+.status { flex: 1; min-width: 0; text-align: right; font-size: 12px; line-height: 1.3; overflow-wrap: anywhere; color: var(--ink-dim); }
+.status-error { color: var(--danger); }
+
+.btn {
+  padding: 6px 12px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: 500 13px var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) { border-color: var(--ink-dim); }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ---------- responsive ---------- */
+
+@media (max-width: 1240px) {
+  .transport { flex-wrap: wrap; }
+  .status { flex-basis: 100%; order: 1; text-align: left; }
+  /* Always there, or the buttons would move with every message. */
+  .status { min-height: 1.3em; }
+}
+
+@media (max-width: 760px), (max-height: 520px) {
+  body { height: auto; min-height: 100%; overflow: auto; }
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 220px 130px auto;
+    grid-template-areas: "loop" "tape" "inspector";
+  }
+  .inspector { border-left: none; border-top: 1px solid var(--line); }
+}
