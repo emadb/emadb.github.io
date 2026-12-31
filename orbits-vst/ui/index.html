@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<!-- The window of the plugin: orbits/index.html without what a host does itself,
+     such as exporting. orbits/js/main.js expects to find the same ids. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Orbits</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    /* Fewer buttons than on the web: messages fit beside them. */
+    @media (min-width: 761px) {
+      .transport { flex-wrap: nowrap; }
+      .status { flex-basis: 0; order: 0; text-align: right; }
+    }
+    #source { margin: 0; white-space: nowrap; }
+  </style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="wordmark">
+      <span class="wordmark-glyph" aria-hidden="true"></span>
+      <span class="wordmark-text">Orbits</span>
+    </div>
+    <label class="field-inline">
+      <span class="field-label">Project</span>
+      <input id="project-name" type="text" value="untitled" maxlength="60" spellcheck="false">
+    </label>
+  </header>
+
+  <main class="workspace">
+    <section class="canvas-zone system-zone" aria-label="System">
+      <canvas id="system" tabindex="0" aria-label="The system seen from above. Arrow keys move the selected planet."></canvas>
+      <p class="tip">Drag planets between orbits &middot; double-click to add one</p>
+    </section>
+
+    <section class="canvas-zone timeline-zone" aria-label="Timeline">
+      <canvas id="timeline" aria-label="Loudness of each planet over the piece, with a mark where two of them beat"></canvas>
+    </section>
+
+    <aside class="inspector" aria-label="Settings">
+      <h2 class="field-group">Planet</h2>
+      <div class="chip-row">
+        <div id="chips" class="chips"></div>
+        <button id="btn-add" class="btn">Add</button>
+      </div>
+      <div id="planet-fields">
+        <p class="hint mono" id="planet-readout"></p>
+        <label class="field-row">
+          <span class="field-name">Matter</span>
+          <select id="matter"></select>
+        </label>
+        <div data-planet-sliders="size year"></div>
+        <p class="hint" id="year-readout"></p>
+        <div class="field-row">
+          <label class="check-row"><input id="retrograde" type="checkbox"> Backwards</label>
+          <button id="btn-remove" class="btn push-right">Remove</button>
+        </div>
+      </div>
+      <div class="field-row">
+        <button id="btn-invent" class="btn wide">New System</button>
+        <button id="btn-undo" class="btn" title="Ctrl or Cmd + Z" disabled>Undo</button>
+      </div>
+
+      <h2 class="field-group">Tuning</h2>
+      <label class="field-row"><span class="field-name">Root</span><select id="root"></select></label>
+      <label class="field-row"><span class="field-name">Harmony</span><select id="harmony"></select></label>
+      <label class="field-row">
+        <span class="field-name">Intervals</span>
+        <select id="tuning">
+          <option value="pure">Pure: still and fused</option>
+          <option value="equal">Tempered: always beating</option>
+        </select>
+      </label>
+      <div data-sliders="sun"></div>
+
+      <h2 class="field-group">Motion</h2>
+      <div data-sliders="slowness depth friction"></div>
+
+      <h2 class="field-group">Tone</h2>
+      <div data-sliders="brightness drive space volume"></div>
+
+      <h2 class="field-group">Time</h2>
+      <div id="duration" class="field-row">
+        <span class="field-name">Timeline</span>
+        <input id="minutes" class="mono" type="number" min="0" max="15" step="1" aria-label="Minutes">
+        <span class="field-label">min</span>
+        <input id="seconds" class="mono" type="number" min="0" max="59" step="1" aria-label="Seconds">
+        <span class="field-label">s</span>
+      </div>
+      <label class="field-row">
+        <span class="field-name">Ending</span>
+        <select id="ending">
+          <option value="loop">Seamless loop</option>
+          <option value="endless">None: goes on forever</option>
+        </select>
+      </label>
+      <div id="fade-row" data-sliders="fade"></div>
+    </aside>
+  </main>
+
+  <footer class="transport">
+    <button id="btn-play" class="btn btn-primary" title="Sound without a note">Play</button>
+    <button id="btn-rewind" class="btn">To Start</button>
+    <button id="btn-here" hidden></button>
+    <div id="time-readout" class="time-readout mono">0:00</div>
+    <span id="source" class="hint"></span>
+    <span id="status" class="status" role="status" aria-live="polite"></span>
+    <button id="btn-load" class="btn">Load Project</button>
+    <button id="btn-save" class="btn">Save Project</button>
+    <button id="btn-export" hidden></button>
+    <input id="file-project" type="file" accept="application/json,.json" hidden>
+  </footer>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

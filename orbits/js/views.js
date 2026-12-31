@@ -118,8 +118,8 @@ export function drawSystem(canvas, { patch, time, selected, dpr }) {
 }
 
 // One lane per planet, as thick as the planet is loud, with a mark wherever
-// two of them are close enough to beat.
-export function paintTimeline(canvas, { patch, selected, dpr }) {
+// two of them are close enough to beat. `from` is the time at the left end.
+export function paintTimeline(canvas, { patch, selected, from = 0, dpr }) {
   const g = canvas.getContext("2d");
   const { width, height } = canvas;
   g.fillStyle = BG;
@@ -133,7 +133,7 @@ export function paintTimeline(canvas, { patch, selected, dpr }) {
     g.fillStyle = "rgba(132, 144, 163, 0.18)";
     g.fillRect(x, 0, dpr, height);
     g.fillStyle = DIM;
-    g.fillText(`${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`, x + 4 * dpr, height - 2 * dpr);
+    g.fillText(`${Math.floor((from + t) / 60)}:${String((from + t) % 60).padStart(2, "0")}`, x + 4 * dpr, height - 2 * dpr);
   }
 
   const { planets } = patch;
@@ -147,7 +147,7 @@ export function paintTimeline(canvas, { patch, selected, dpr }) {
   const paces = pacesOf(patch);
   const beats = planets.map((a) => planets.map((b) => a !== b && canBeat(patch, a, b)));
   for (let px = 0; px < width; px++) {
-    const t = ((px + 0.5) / width) * patch.duration;
+    const t = from + ((px + 0.5) / width) * patch.duration;
     const places = planets.map((p, i) => placeAt(p, paces[i], t));
     const fade = envelopeAt(patch, t);
     planets.forEach((planet, i) => {
