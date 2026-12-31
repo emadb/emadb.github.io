@@ -1,6 +1,6 @@
 // The loop, before and after, and what the tape does to it along the way.
 
-import { createMovement } from "./movement.js";
+import { createMovement, lossStepsFor } from "./movement.js";
 
 const BG = "#0a0d13";
 const DIM = "#8490a3";
@@ -64,7 +64,7 @@ export function paintTape(canvas, { settings, seconds, stereo, dpr }) {
   if (!seconds) return;
   const movement = createMovement(settings, seconds);
 
-  const losses = (stereo ? [0, 1] : [null]).map((side) => movement.lossTable(width, side));
+  const losses = (stereo ? [0, 1] : [null]).map((side) => envelopeOf(movement.lossTable(lossStepsFor(seconds), side), width).high);
   g.fillStyle = TAPED;
   g.globalAlpha = 0.45;
   for (const loss of losses) {

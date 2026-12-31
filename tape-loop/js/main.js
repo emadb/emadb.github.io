@@ -22,14 +22,17 @@ const state = {
   result: null, // { channels, trim }
 };
 
+let passing = false; // the status is only about the render under way
+
 function setStatus(text, isError = false) {
+  passing = false;
   $("status").textContent = text;
   $("status").classList.toggle("status-error", isError);
 }
 
 /* ---------- rendering ---------- */
 
-const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+let worker = null;
 let working = null; // the job in the worker: { loop }
 let stale = false; // the settings have moved on since it left
 let workerLoop = null; // the loop the worker has
@@ -46,6 +49,11 @@ function render() {
   }
   stale = false;
   working = { loop };
+  if (!worker) {
+    worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+    worker.onmessage = receive;
+    worker.onerror = fail;
+  }
   const message = { settings: { ...settings } };
   if (workerLoop !== loop) {
     message.source = { channels: loop.channels, sampleRate: loop.sampleRate };
@@ -54,26 +62,28 @@ function render() {
   worker.postMessage(message);
 }
 
-worker.onmessage = ({ data }) => {
+function receive({ data }) {
   const { loop } = working;
   working = null;
   if (loop === state.loop) {
-    const first = !state.result;
     state.result = data;
-    if (first) setStatus("");
+    if (passing) setStatus("");
     if (player.playing()) player.swap(...sound());
     refreshTransport();
     repaintLoop();
   }
   if (stale) render();
   else if (exportWaiting) exportWav();
-};
-worker.onerror = (e) => {
+}
+
+// The next render starts over with a new worker.
+function fail(e) {
   e.preventDefault();
-  working = null;
-  exportWaiting = false;
+  worker.terminate();
+  worker = working = workerLoop = null;
+  exportWaiting = stale = false;
   setStatus("The tape could not be rendered. Reload the page and try again.", true);
-};
+}
 
 // What to hear, at the same loudness either way.
 function sound() {
@@ -83,6 +93,7 @@ function sound() {
 
 function change(edit) {
   edit(state.settings);
+  if (!exportWaiting && !passing) setStatus("");
   refreshInspector();
   repaintTape();
   render();
@@ -107,10 +118,16 @@ async function loadLoop(file) {
   }
   if (run !== loadRun) return;
   player.stop();
+  const lost = exportWaiting ? state.loop.name : null;
   exportWaiting = false;
   Object.assign(state, { loop, result: null });
   $("loop-name").textContent = `${loop.name} · ${(loop.frames / loop.sampleRate).toFixed(2)} s`;
-  setStatus("Recording to tape…");
+  if (lost) {
+    setStatus(`"${lost}" was not exported: another loop was opened first.`, true);
+  } else {
+    setStatus("Recording to tape…");
+    passing = true;
+  }
   refreshTransport();
   repaint();
   render();
@@ -120,6 +137,7 @@ function exportWav() {
   if (!state.result) return;
   if (working || stale) {
     exportWaiting = true;
+    setStatus("Exporting as soon as the tape is ready…");
     return;
   }
   exportWaiting = false;

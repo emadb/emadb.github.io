@@ -8,7 +8,7 @@
 // The tape has already been round once when we start listening, so filters
 // carry over from the end of the loop into its beginning.
 
-import { createMovement } from "./movement.js";
+import { createMovement, lossStepsFor } from "./movement.js";
 
 const OVER = 4;
 const READ_TAPS = 16;
@@ -21,6 +21,7 @@ const WARM_UP = 0.4; // seconds
 const EMPHASIS = [2500, 9000]; // Hz, where the boost of the highs starts and levels off
 const BIAS = 0.1; // a slight lopsidedness, for even harmonics
 const BUMP = { hz: 80, q: 0.7, maxDb: 9 };
+const RUMBLE_HZ = 16; // nothing below this survives, least of all a constant level
 const LOSS_HZ = 1200; // drop-outs take what is above this first
 const HISS_FLOOR_HZ = 900;
 const MAX_HISS = 0.09;
@@ -101,6 +102,15 @@ function highShelf(hz, db, sampleRate) {
   return biquad(A * (A + 1 + (A - 1) * c + s), -2 * A * (A - 1 + (A + 1) * c), A * (A + 1 + (A - 1) * c - s),
     A + 1 - (A - 1) * c + s, 2 * (A - 1 - (A + 1) * c), A + 1 - (A - 1) * c - s);
 }
+function highpass(hz, q, sampleRate) {
+  const w = (2 * Math.PI * hz) / sampleRate;
+  const alpha = Math.sin(w) / (2 * q);
+  const c = Math.cos(w);
+  return biquad((1 + c) / 2, -1 - c, (1 + c) / 2, 1 + alpha, -2 * c, 1 - alpha);
+}
+// In silence filters decay towards numbers so small that computing with them
+// is many times slower.
+const settled = (v) => (Math.abs(v) < 1e-20 ? 0 : v);
 const smoothing = (hz, sampleRate) => 1 - Math.exp((-2 * Math.PI * hz) / sampleRate);
 
 // Runs `samples` through a chain of biquads, round and round.
@@ -118,6 +128,10 @@ function filterLoop(samples, chain, sampleRate) {
       z1 = b1 * x - a1 * y + z2;
       z2 = b2 * x - a2 * y;
       if (i >= 0) out[i] = y;
+      if (i % 256 === 0) {
+        z1 = settled(z1);
+        z2 = settled(z2);
+      }
     }
   }
   return out;
@@ -125,16 +139,10 @@ function filterLoop(samples, chain, sampleRate) {
 
 // Mean power as the ear weighs it: less bass, more presence.
 function loudness(channels, sampleRate) {
-  const chain = [highShelf(1700, 4, sampleRate), highpassForLoudness(sampleRate)];
+  const chain = [highShelf(1700, 4, sampleRate), highpass(38, 0.5, sampleRate)];
   let sum = 0;
   for (const samples of channels) for (const v of filterLoop(samples, chain, sampleRate)) sum += v * v;
   return sum / channels.length / channels[0].length;
-}
-function highpassForLoudness(sampleRate) {
-  const w = (2 * Math.PI * 38) / sampleRate;
-  const alpha = Math.sin(w);
-  const c = Math.cos(w);
-  return biquad((1 + c) / 2, -1 - c, (1 + c) / 2, 1 + alpha, -2 * c, 1 - alpha);
 }
 
 /* ---------- the source ---------- */
@@ -193,16 +201,17 @@ function createTrack(samples, { sampleRate, gain, settings, loss, lossSteps, out
   const back = 1 / (gain * (1 - BIAS * BIAS));
 
   const bump = peaking(BUMP.hz, BUMP.q, BUMP.maxDb * settings.body, sampleRate);
-  const dull = lowpass(settings.highs, 0.6, sampleRate);
+  const rumble = highpass(RUMBLE_HZ, Math.SQRT1_2, sampleRate);
+  const dull = lowpass(settings.highs, Math.SQRT1_2, sampleRate);
   const low = smoothing(LOSS_HZ, sampleRate);
 
   const carried = DOWN_TAPS - OVER;
   const recorded = new Float32Array(carried + CHUNK * OVER);
-  const rest = new Float64Array(10); // what the filters remember between stretches
+  const rest = new Float64Array(12); // what the filters remember between stretches
   rest[3] = BIAS;
 
   return function run(whole, row, frames, start) {
-    let [x1, u1, y1, w1, b1, b2, d1, d2, lows, before] = rest;
+    let [x1, u1, y1, w1, b1, b2, d1, d2, r1, r2, lows, before] = rest;
     let integral = saturateIntegral(w1);
 
     for (let i = 0; i < frames * OVER; i++) {
@@ -232,7 +241,10 @@ function createTrack(samples, { sampleRate, gain, settings, loss, lossSteps, out
     }
 
     for (let f = 0; f < frames; f++) {
-      let y = back * weighted(downFilter, 0, recorded, f * OVER, DOWN_TAPS);
+      const x = back * weighted(downFilter, 0, recorded, f * OVER, DOWN_TAPS);
+      let y = rumble.b0 * x + r1;
+      r1 = rumble.b1 * x - rumble.a1 * y + r2;
+      r2 = rumble.b2 * x - rumble.a2 * y;
 
       const z = bump.b0 * y + b1;
       b1 = bump.b1 * y - bump.a1 * z + b2;
@@ -251,7 +263,7 @@ function createTrack(samples, { sampleRate, gain, settings, loss, lossSteps, out
       if (at >= 0) out[at] = y;
     }
     recorded.copyWithin(0, frames * OVER, frames * OVER + carried);
-    rest.set([x1, u1, y1, w1, b1, b2, d1, d2, lows, before]);
+    rest.set([x1, u1, y1, w1, b1, b2, d1, d2, r1, r2, lows, before].map(settled));
   };
 }
 
@@ -264,7 +276,7 @@ function throughTape({ channels, sampleRate, reference }, settings) {
   // The movement at every step. The last step may be a short one.
   const steps = Math.ceil(n / STEP);
   const offsets = Float64Array.from({ length: steps + 1 }, (_, s) => movement.offsetAt(Math.min(s * STEP, n) / sampleRate) * sampleRate);
-  const lossSteps = Math.max(512, Math.round(seconds * 400));
+  const lossSteps = lossStepsFor(seconds);
   const gain = (0.1 * 60 ** settings.drive) / reference;
   const outputs = channels.map(() => new Float32Array(n));
   const tracks = channels.map((samples, c) => createTrack(samples, {
@@ -289,12 +301,6 @@ function throughTape({ channels, sampleRate, reference }, settings) {
     }
     for (const run of tracks) run(whole, row, frames, start);
     start += frames;
-  }
-
-  // Tape holds no constant level.
-  for (const out of outputs) {
-    const mean = out.reduce((a, v) => a + v, 0) / n;
-    for (let i = 0; i < n; i++) out[i] -= mean;
   }
   return outputs;
 }
@@ -330,14 +336,18 @@ export function renderTape(source, settings) {
   const { channels, sampleRate } = source;
   const { mix } = settings;
   const taped = throughTape(source, settings);
-  const match = Math.sqrt(source.loudness / Math.max(1e-20, loudness(taped, sampleRate)));
+  const matched = (sound) => Math.sqrt(source.loudness / Math.max(1e-20, loudness(sound, sampleRate)));
+  const wetLevel = matched(taped);
+  taped.forEach((samples, c) => {
+    for (let i = 0; i < samples.length; i++) samples[i] = (1 - mix) * channels[c][i] + mix * wetLevel * samples[i];
+  });
+  // Out of step with each other, the two add up to less.
+  const level = mix > 0 && mix < 1 ? matched(taped) : 1;
   let peak = 0;
   taped.forEach((samples, c) => {
-    const dry = channels[c];
     const hiss = settings.hiss > 0 && mix > 0 ? hissOf(source, settings, c) : null;
     for (let i = 0; i < samples.length; i++) {
-      const wet = match * samples[i] + (hiss ? hiss[i] : 0);
-      samples[i] = dry[i] + mix * (wet - dry[i]);
+      samples[i] = level * samples[i] + (hiss ? mix * hiss[i] : 0);
       peak = Math.max(peak, Math.abs(samples[i]));
     }
   });

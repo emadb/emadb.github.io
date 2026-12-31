@@ -10,6 +10,9 @@ const MAX_FLUTTER = 0.0045;
 const MAX_UNEVEN_DB = 1.3; // rms
 const DROPOUTS_PER_SECOND = 3.5; // with the tape at its worst
 
+// How finely to read the level. The narrowest drop-outs last 40 ms.
+export const lossStepsFor = (seconds) => Math.max(512, Math.round(seconds * 400));
+
 function mulberry32(seed) {
   let a = seed >>> 0;
   return () => {
