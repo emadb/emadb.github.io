@@ -1,7 +1,8 @@
 // Carving. The block is white noise, made as a spectrum: a random number for
 // every frequency that fits the loop a whole number of times. Carving is
 // scaling those numbers, and the inverse transform turns what is left into
-// sound, which therefore loops without a seam.
+// sound, which therefore loops without a seam. Holding strips still and
+// saturating take the loop as a circle too.
 
 import { fft } from "./fft.js";
 import { mulberry32 } from "./rng.js";
@@ -14,8 +15,9 @@ const THINNEST = 0.6; // spread of a strip, in bins
 const STILL_BELOW = 10; // Hz: wider strips flicker too fast to need holding
 const STILL_ABOVE = 40;
 const CURVE_STEP = 0.75; // Hz
-const MONO_BELOW = 60; // Hz
-const WIDE_ABOVE = 250;
+const MONO_BELOW = 120; // Hz
+const WIDE_ABOVE = 400;
+const FURTHEST = Math.PI / 3; // turn of a held strip away from the middle
 export const COLUMNS = 1400; // of the picture, evenly spaced by ratio
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -45,10 +47,13 @@ function noiseOf(block, length) {
   return latest;
 }
 
+// How much of Width there is at a frequency.
+const opening = (f) => clamp(Math.log(Math.max(1, f) / MONO_BELOW) / Math.log(WIDE_ABOVE / MONO_BELOW), 0, 1);
+
 // Left and right as the noise they start from, before carving.
 function twoSides({ bins, a, b }, width, binHz) {
   const sides = [0, 1].map(() => ({ re: new Float64Array(bins), im: new Float64Array(bins) }));
-  const wide = curveOf((f) => clamp(Math.log(Math.max(1, f) / MONO_BELOW) / Math.log(WIDE_ABOVE / MONO_BELOW), 0, 1), bins, binHz);
+  const wide = curveOf(opening, bins, binHz);
   for (let k = 0; k < bins; k++) {
     const apart = width * wide[k];
     const shared = Math.sqrt(1 - apart / 2);
@@ -66,16 +71,23 @@ function twoSides({ bins, a, b }, width, binHz) {
 // A strip on its own is a wave whose level ebbs and flows. Holding it still
 // is done in time: transform just the strip, even out its level, and back.
 // Whatever the luck of the draw, it ends up with the energy it should have.
-function addStrip(out, side, { from, to, gains, energy, still }) {
+//
+// Two sides held still each on its own would still ebb when heard together.
+// So the more a strip is held, the more both are the same noise, kept apart
+// by a fixed turn of its phase, one way on the left and the other on the right.
+function addStrip(out, side, shared, { from, to, gains, energy, still, turn }) {
   const count = to - from;
   let size = 16;
   while (size < 4 * count) size *= 2;
   const re = new Float64Array(size);
   const im = new Float64Array(size);
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
   let actual = 0;
   for (let i = 0; i < count; i++) {
-    re[i] = side.re[from + i] * gains[i];
-    im[i] = side.im[from + i] * gains[i];
+    const k = from + i;
+    re[i] = ((1 - still) * side.re[k] + still * (shared.re[k] * cos - shared.im[k] * sin)) * gains[i];
+    im[i] = ((1 - still) * side.im[k] + still * (shared.im[k] * cos + shared.re[k] * sin)) * gains[i];
     actual += re[i] ** 2 + im[i] ** 2;
   }
   if (actual === 0) return;
@@ -123,8 +135,8 @@ function curveOf(at, bins, binHz) {
 }
 
 // Every frequency belongs to the strip that is the loudest there, or to none.
-function carveSides(sides, settings, binHz) {
-  const { strips, rest, mouth } = shapeOf(settings);
+function carveSides(sides, shared, settings, binHz) {
+  const { strips, block, rest, mouth } = shapeOf(settings);
   const bins = sides[0].re.length;
   const out = [0, 1].map(() => ({ re: new Float64Array(bins), im: new Float64Array(bins) }));
   const taken = new Uint8Array(bins);
@@ -135,8 +147,8 @@ function carveSides(sides, settings, binHz) {
   for (const { f, level, spread } of strips) {
     const strip = { center: f / binHz, level, spread: Math.max(THINNEST, spread / binHz) };
     const before = kept.at(-1);
-    // Two in the same place are one, with the energy of both.
-    if (before && strip.center - before.center < before.spread / 2) before.level = Math.hypot(before.level, level);
+    // Two in the same place are one, with the energy of both, if the block has it.
+    if (before && strip.center - before.center < before.spread / 2) before.level = Math.min(block(f), Math.hypot(before.level, level));
     else kept.push(strip);
   }
   // Where the bell curves of two neighbors cross.
@@ -174,7 +186,9 @@ function carveSides(sides, settings, binHz) {
     }
     const wide = 2.355 * spread * binHz;
     const still = settings.stillness * clamp((STILL_ABOVE - wide) / (STILL_ABOVE - STILL_BELOW), 0, 1);
-    for (const s of [0, 1]) addStrip(out[s], sides[s], { from, to, gains, energy, still });
+    // Spread evenly: every strip turns by a golden section more than the last.
+    const turn = (2 * ((i * 0.618034) % 1) - 1) * FURTHEST * settings.width * opening(center * binHz);
+    for (const s of [0, 1]) addStrip(out[s], sides[s], shared, { from, to, gains, energy, still, turn: s === 0 ? turn : -turn });
   });
 
   for (let k = Math.ceil(LOWEST / binHz); k < bins; k++) {
@@ -212,19 +226,19 @@ function powerOf(channels) {
   return sum / channels.length / channels[0].length;
 }
 
-// Soft clipping. Only what it adds is taken through the integral of the curve
-// (antiderivative antialiasing), so the sound itself does not lose highs.
+// Soft clipping, through the integral of its curve so that the highs it makes
+// do not fold back (antiderivative antialiasing). That amounts to averaging
+// each two samples, which costs highs; heatUp() gives them back.
 function saturate(channels, heat) {
   const drive = (0.25 * 20 ** heat) / Math.sqrt(powerOf(channels));
-  const added = (x) => Math.tanh(x) - x;
-  const integral = (x) => { const a = Math.abs(x); return a + Math.log1p(Math.exp(-2 * a)) - Math.LN2 - (x * x) / 2; };
+  const integral = (x) => { const a = Math.abs(x); return a + Math.log1p(Math.exp(-2 * a)) - Math.LN2; };
   for (const c of channels) {
     let x0 = c.at(-1) * drive;
     let i0 = integral(x0);
     for (let i = 0; i < c.length; i++) {
       const x = c[i] * drive;
       const i1 = integral(x);
-      c[i] = x + (Math.abs(x - x0) > 1e-4 ? (i1 - i0) / (x - x0) : added((x + x0) / 2));
+      c[i] = Math.abs(x - x0) > 1e-4 ? (i1 - i0) / (x - x0) : Math.tanh((x + x0) / 2);
       x0 = x;
       i0 = i1;
     }
@@ -272,16 +286,48 @@ function pictureOf(powerAt, bins, binHz) {
   return levels;
 }
 
-// The picture of a sound, which meanwhile loses what saturation has put below
-// the audible. `scale` brings its power to that of the picture.
-function finish([left, right], scale, bins, binHz) {
-  const size = left.length;
-  fft(left, right);
-  for (let k = 0; k < LOWEST / binHz; k++) left[k] = right[k] = left[(size - k) % size] = right[(size - k) % size] = 0;
-  const unit = scale / size ** 2 / 4;
+// Saturates the carved spectrum and returns { channels, levels }: the sound,
+// of `size` samples, and its picture. It is done at twice the sample rate, for
+// the same reason as above, and tidied up on the way back: highs are restored,
+// what is too low or too high to hear goes, and the bass is put back in the
+// middle.
+function heatUp(carved, heat, size, binHz) {
+  const bins = carved[0].re.length;
+  const double = 2 * size;
+  const [x, y] = toSound(carved, double);
+  const before = powerOf([x, y]);
+  saturate([x, y], heat);
+  fft(x, y);
+  const left = new Float64Array(size);
+  const right = new Float64Array(size);
+  let sum = 0;
+  for (let k = Math.ceil(LOWEST / binHz); k < bins; k++) {
+    // Left and right share the transform as in toSound().
+    const gain = 1 / Math.cos((Math.PI * k) / double);
+    const a = x[k] * gain;
+    const b = y[k] * gain;
+    const c = x[double - k] * gain;
+    const d = y[double - k] * gain;
+    const j = size - k;
+    if (k * binHz < MONO_BELOW) {
+      // Their mean, on both sides.
+      const re = (a + b + c + d) / 4;
+      const im = (b + c - a - d) / 4;
+      left[k] = right[j] = re - im;
+      right[k] = left[j] = re + im;
+    } else {
+      left[k] = a;
+      right[k] = b;
+      left[j] = c;
+      right[j] = d;
+    }
+    sum += left[k] ** 2 + right[k] ** 2 + left[j] ** 2 + right[j] ** 2;
+  }
+  // The picture is to have the power there was before.
+  const unit = before / sum / 2;
   const levels = pictureOf((k) => (left[k] ** 2 + right[k] ** 2 + left[size - k] ** 2 + right[size - k] ** 2) * unit, bins, binHz);
   inverse(left, right);
-  return levels;
+  return { channels: [left, right], levels };
 }
 
 // { channels, levels }: the loop, and how much there is of each frequency, in
@@ -290,18 +336,12 @@ export function render(settings) {
   const size = 2 ** settings.length;
   const binHz = SAMPLE_RATE / size;
   const noise = noiseOf(settings.block, settings.length);
-  const carved = carveSides(twoSides(noise, settings.width, binHz), settings, binHz);
-  const channels = toSound(carved, size);
-
+  const carved = carveSides(twoSides(noise, settings.width, binHz), noise.a, settings, binHz);
   const [l, r] = carved;
-  let levels;
-  if (settings.heat > 0) {
-    const before = powerOf(channels);
-    saturate(channels, settings.heat);
-    levels = finish(channels, before / powerOf(channels), noise.bins, binHz);
-  } else {
-    levels = pictureOf((k) => (l.re[k] ** 2 + l.im[k] ** 2 + r.re[k] ** 2 + r.im[k] ** 2) / 2, noise.bins, binHz);
-  }
+  const { channels, levels } = settings.heat > 0 ? heatUp(carved, settings.heat, size, binHz) : {
+    channels: toSound(carved, size),
+    levels: pictureOf((k) => (l.re[k] ** 2 + l.im[k] ** 2 + r.re[k] ** 2 + r.im[k] ** 2) / 2, noise.bins, binHz),
+  };
 
   let peak = 0;
   for (const c of channels) for (let i = 0; i < c.length; i++) peak = Math.max(peak, Math.abs(c[i]));

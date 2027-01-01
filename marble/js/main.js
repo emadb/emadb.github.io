@@ -190,6 +190,10 @@ for (const slot of document.querySelectorAll("[data-sliders]")) {
     const input = document.createElement("input");
     Object.assign(input, { type: "range", id: `slider-${id}`, min, max, step });
     input.addEventListener("input", () => change((settings) => { settings[id] = Number(input.value); }));
+    // A finger that turns out to scroll the page has moved the slider already.
+    let before = null;
+    input.addEventListener("pointerdown", () => { before = state.settings[id]; });
+    input.addEventListener("pointercancel", () => change((settings) => { settings[id] = before; }));
     row.append(input);
     slot.append(row);
   }
@@ -246,6 +250,8 @@ $("btn-export").addEventListener("click", exportWav);
 // next Space would press them again.
 const USES_SPACE = "select, button";
 let lastInput = "key";
+let focusedBy = "key"; // the control that has focus now
+window.addEventListener("focusin", () => { focusedBy = lastInput; });
 window.addEventListener("pointerdown", () => { lastInput = "pointer"; });
 window.addEventListener("click", () => {
   if (lastInput === "pointer" && document.activeElement?.matches("button")) document.activeElement.blur();
@@ -253,9 +259,12 @@ window.addEventListener("click", () => {
 window.addEventListener("change", (e) => { if (lastInput === "pointer" && e.target.matches("select")) e.target.blur(); });
 window.addEventListener("keydown", (e) => {
   lastInput = "key";
-  if (e.code !== "Space" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.(USES_SPACE)) return;
+  if (e.code !== "Space" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  // A list opened with the pointer and closed unchanged still has focus.
+  const leftBehind = focusedBy === "pointer" && e.target.matches?.("select");
+  if (!leftBehind && e.target.closest?.(USES_SPACE)) return;
   e.preventDefault();
-  if (e.target.matches?.("input[type=number]")) e.target.blur(); // takes in what was typed
+  if (e.target.matches?.("select, input[type=number]")) e.target.blur(); // takes in what was typed
   toggle();
 });
 

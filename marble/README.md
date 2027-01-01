@@ -26,9 +26,9 @@ The picture is the spectrum: low frequencies on the left, high on the right. The
 
 **Carve** goes from the raw block to hairline strips: wind, then breath, then voices and strings, then glass. **Grain** is how much coarser the strips get towards the highs. **Dust** leaves some noise between them. **Stillness** holds each harmonic steady; at zero they ebb and flow like the noise they were cut from, slowly if they are thin. Wide strips are not affected.
 
-**Color** goes from dark to bright. **Voice** adds the resonances of a mouth, and **Vowel** shapes it. **Heat** saturates the result: harmonics mix and make new ones, so this is the one control that adds instead of taking away. **Width** is how different left and right are. The bass stays in the middle.
+**Color** goes from dark to bright. **Voice** adds the resonances of a mouth, and **Vowel** shapes it. **Heat** saturates the result: harmonics mix and make new ones, so this is the one control that adds instead of taking away. **Width** is how different left and right are. Everything below 120 Hz stays in the middle, and it opens up gradually to 400 Hz.
 
-**Another Block** keeps the settings and starts from different noise. Its number is next to the button: type it back in to get the same block.
+**Another Block** keeps the settings and starts from different noise. Its number is next to the button: type it back in to get the same block. Another **Length** is another block too, and longer ones allow thinner strips.
 
 ## Keeping a texture
 
@@ -38,6 +38,6 @@ All settings are in the address of the page. Bookmark it, or send it to someone,
 
 ## How it works
 
-The noise is made as a spectrum: a random number for every frequency that fits the loop a whole number of times. Carving scales those numbers, and one inverse Fourier transform turns them into sound, which therefore loops by construction. That is also why the lengths are what they are: powers of two, in samples.
+The noise is made as a spectrum: a random number for every frequency that fits the loop a whole number of times. Carving scales those numbers, and one inverse Fourier transform turns them into sound, which therefore loops by construction. That is also why the lengths are what they are: powers of two, in samples. *Stillness* evens out each strip on its own before that, and *Heat* saturates the finished sound; both treat the loop as a circle, so it still has no seam.
 
 Every texture is brought to the same loudness (-18 LUFS, or less if its peaks would pass -1 dB), so that settings can be compared.

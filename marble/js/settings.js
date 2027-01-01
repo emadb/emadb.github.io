@@ -21,7 +21,7 @@ export const SLIDERS = {
   voice: { label: "Voice", min: 0, max: 1, step: 0.01, format: percent, title: "Resonances of a mouth" },
   vowel: { label: "Vowel", min: 0, max: 1, step: 0.01, format: vowelName, title: "The vowel the mouth is shaped for; needs some Voice" },
   heat: { label: "Heat", min: 0, max: 1, step: 0.01, format: percent, title: "Saturation: makes the harmonics mix, and adds new ones" },
-  width: { label: "Width", min: 0, max: 1, step: 0.01, format: percent, title: "From mono to two separate blocks, one for each ear" },
+  width: { label: "Width", min: 0, max: 1, step: 0.01, format: percent, title: "How different left and right are; the bass stays in the middle" },
 };
 
 // Notes of a chord as ratios to the root. They are pure, so that harmonics
@@ -51,7 +51,7 @@ export const secondsOf = (length) => 2 ** length / SAMPLE_RATE;
 export const MAX_BLOCK = 9999;
 
 export const FIGURES = {
-  choir: { label: "Choir", root: 45, chord: "minor", stretch: 0, carve: 0.62, grain: 0.6, dust: 0.08, stillness: 0.5, color: 0.5, voice: 0.7, vowel: 0.5, heat: 0.15, width: 0.9 },
+  choir: { label: "Choir", root: 45, chord: "minor", stretch: 0, carve: 0.62, grain: 0.6, dust: 0.1, stillness: 0.5, color: 0.5, voice: 0.7, vowel: 0.5, heat: 0.15, width: 0.9 },
   glass: { label: "Glass", root: 57, chord: "major7", stretch: 0, carve: 0.9, grain: 0.3, dust: 0, stillness: 0.7, color: 0.6, voice: 0, vowel: 0.5, heat: 0, width: 1 },
   strings: { label: "Dark strings", root: 38, chord: "fifths", stretch: 0, carve: 0.72, grain: 0.5, dust: 0.05, stillness: 0.6, color: 0.42, voice: 0, vowel: 0.5, heat: 0.45, width: 0.8 },
   bronze: { label: "Bronze", root: 41, chord: "single", stretch: 0.45, carve: 0.85, grain: 0.35, dust: 0.05, stillness: 0.6, color: 0.62, voice: 0, vowel: 0.5, heat: 0.2, width: 0.9 },

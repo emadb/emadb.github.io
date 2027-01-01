@@ -57,7 +57,7 @@ export function shapeOf(settings) {
   const block = (f) => edges(f) * Math.min(1, shoulder / f) ** fall;
 
   const removed = Math.min(1, carve / FLOOR_AT);
-  const floor = levelOf(-removed * (dust > 0 ? 85 - 60 * dust : 130));
+  const floor = levelOf(-removed * (dust > 0 ? 62 - 37 * dust : 130));
   // What is under the root goes first: it is no part of any note.
   const rest = (f) => floor * block(f) * Math.min(1, f / root) ** (3 * removed);
 
