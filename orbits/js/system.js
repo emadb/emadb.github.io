@@ -82,7 +82,7 @@ export function levelOf(patch, planet, near) {
 
 // The fade at the ends of a piece that has them.
 export function envelopeAt({ ending, duration, fade }, time) {
-  if (ending === "loop") return 1;
+  if (ending !== "fade") return 1; // a loop, or in the plugin a piece without an end
   const length = Math.min(fade, duration / 2);
   const x = Math.max(0, Math.min(1, time / length, (duration - time) / length));
   return 0.5 - 0.5 * Math.cos(Math.PI * x);

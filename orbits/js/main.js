@@ -19,14 +19,17 @@ const DRAG_THRESHOLD = 3; // CSS pixels
 
 const $ = (id) => document.getElementById(id);
 const player = createPlayer();
+// Set when this page is the window of the plugin (see orbits-vst), which has a
+// player of its own: there the time belongs to the host, and never ends.
+const { host } = player;
 
 const state = {
-  patch: defaultPatch(),
+  patch: host ? host.project.patch : defaultPatch(),
   selected: 0,
   time: 0, // where playback is, or will start from
   drag: null, // { planet, pointerId, x, y, grabX, grabY, moved } in system units
   exporting: null, // { worker }
-  past: [], // earlier patches, as JSON
+  past: [], // { saved, automated }: earlier patches, as JSON, and what the host has changed since
   gesture: null, // { key, at } of the latest edit
 };
 
@@ -41,6 +44,7 @@ const wrap = (turns) => turns - Math.floor(turns);
 
 // Where in the piece we are. A playing loop runs on past its length.
 function now() {
+  if (host) return player.time();
   if (!player.playing()) return state.time;
   const { ending, duration } = state.patch;
   return ending === "loop" ? player.time() % duration : Math.min(player.time(), duration);
@@ -84,7 +88,7 @@ function change(edit, gesture = null) {
 function settle(time, reshaped) {
   const { patch } = state;
   state.selected = clamp(state.selected, 0, Math.max(0, patch.planets.length - 1));
-  if (reshaped) {
+  if (reshaped && !host) {
     const place = time < patch.duration ? time : 0;
     if (player.wanted() && player.time() !== place) {
       // The old voice is left as it was, to fade out in peace.
@@ -105,7 +109,7 @@ function remember(saved, key) {
   const { gesture } = state;
   const goesOn = key !== null && gesture?.key === key && (key === state.drag || at - gesture.at < GESTURE_MS);
   if (!goesOn) {
-    state.past.push(saved);
+    state.past.push({ saved, automated: {} });
     if (state.past.length > UNDO_LIMIT) state.past.shift();
   }
   state.gesture = { key, at };
@@ -115,7 +119,8 @@ function undo() {
   if (!state.past.length) return;
   const time = now();
   const { ending, duration } = state.patch;
-  state.patch = JSON.parse(state.past.pop());
+  const { saved, automated } = state.past.pop();
+  state.patch = Object.assign(JSON.parse(saved), automated);
   state.drag = null;
   state.gesture = null;
   setStatus("");
@@ -172,12 +177,15 @@ function pause() {
 
 function seek(time) {
   state.time = time;
-  if (player.wanted()) play();
+  if (host) host.seek(time);
+  else if (player.wanted()) play();
   requestDraw();
 }
 
 function refreshTransport() {
-  $("btn-play").textContent = player.wanted() ? "Pause" : "Play";
+  const label = player.wanted() ? "Pause" : "Play";
+  // Writing it again would swallow a click that is halfway through.
+  if ($("btn-play").textContent !== label) $("btn-play").textContent = label;
   $("btn-export").textContent = state.exporting ? `Cancel (${Math.round(100 * state.exporting.progress)}%)` : "Export WAV";
 }
 
@@ -186,6 +194,7 @@ function refreshTransport() {
 const timelineLayer = document.createElement("canvas");
 const dpr = () => window.devicePixelRatio || 1;
 let paintedDensity = 0;
+let paintedFrom = 0; // the time at the left end of the timeline
 let repaintNeeded = false;
 let drawPending = false;
 
@@ -224,18 +233,22 @@ function draw() {
 
 function paintFrame() {
   const { patch, selected } = state;
-  if (dpr() !== paintedDensity) repaintNeeded = true;
+  const time = now();
+  const lap = patch.ending === "fade" ? 0 : Math.floor(time / patch.duration);
+  const within = time - lap * patch.duration;
+  const from = patch.ending === "endless" ? lap * patch.duration : 0;
+  if (dpr() !== paintedDensity || from !== paintedFrom) repaintNeeded = true;
   if (repaintNeeded) {
     repaintNeeded = false;
     paintedDensity = dpr();
+    paintedFrom = from;
     fitCanvas($("system"));
     fitCanvas($("timeline"), timelineLayer);
-    paintTimeline(timelineLayer, { patch, selected, dpr: dpr() });
+    paintTimeline(timelineLayer, { patch, selected, from, dpr: dpr() });
   }
-  const time = now();
   drawSystem($("system"), { patch, time, selected, dpr: dpr() });
-  drawTimeline($("timeline"), timelineLayer, time / patch.duration, dpr());
-  $("time-readout").textContent = `${clock(time)} / ${clock(patch.duration)}`;
+  drawTimeline($("timeline"), timelineLayer, within / patch.duration, dpr());
+  $("time-readout").textContent = patch.ending === "endless" ? clock(time) : `${clock(within)} / ${clock(patch.duration)}`;
 }
 
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
@@ -340,7 +353,7 @@ let seeking = null; // pointer id
 function seekTo(e) {
   const box = $("timeline").getBoundingClientRect();
   const at = clamp((e.clientX - box.left) / box.width, 0, 0.9999);
-  seek(at * state.patch.duration);
+  seek(paintedFrom + at * state.patch.duration);
 }
 $("timeline").addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
@@ -400,7 +413,7 @@ function refreshInspector() {
   $("ending").value = patch.ending;
   if (!typingDuration) showDuration();
   $("btn-undo").disabled = !state.past.length;
-  $("fade-row").hidden = patch.ending !== "fade";
+  $("fade-row").hidden = patch.ending !== "fade" && !host;
 
   const chips = $("chips");
   while (chips.children.length > patch.planets.length) chips.lastChild.remove();
@@ -425,7 +438,7 @@ function refreshInspector() {
   showSliders(PLANET_SLIDERS, planet);
   $("matter").value = planet.matter;
   $("retrograde").checked = planet.spin < 0;
-  const hz = rootHz(patch.root) * ratioOf(patch, planet.ring);
+  const hz = rootHz(host?.note() ?? patch.root) * ratioOf(patch, planet.ring);
   $("planet-readout").textContent = `${HARMONIES[patch.harmony].ratios[planet.ring].join("/")} · ${hz.toFixed(1)} Hz`;
   const year = 1 / Math.abs(paceOf(planet));
   $("year-readout").textContent = patch.ending === "loop"
@@ -530,16 +543,23 @@ function exportWav() {
 }
 
 async function loadProject(file) {
+  let project;
   try {
-    const { name, patch } = parseProject(await file.text());
-    player.stop();
-    $("project-name").value = name;
-    Object.assign(state, { patch, selected: 0, time: 0, drag: null, past: [], gesture: null });
-    setStatus("");
+    project = parseProject(await file.text());
   } catch (err) {
     setStatus(err.message, true);
     return;
   }
+  if (host) host.adopt(project);
+  else player.stop();
+  openProject(project);
+  if (host) player.update(state.patch);
+}
+
+function openProject({ name, patch }) {
+  $("project-name").value = name;
+  Object.assign(state, { patch, selected: 0, time: 0, drag: null, past: [], gesture: null });
+  setStatus("");
   refreshInspector();
   refreshTransport();
   scheduleRepaint();
@@ -564,6 +584,10 @@ $("btn-here").addEventListener("click", () => {
 });
 $("btn-export").addEventListener("click", exportWav);
 $("btn-save").addEventListener("click", () => {
+  if (host) {
+    host.save(`${fileStem()}.json`);
+    return;
+  }
   const text = toProject($("project-name").value.trim() || "untitled", state.patch);
   download(new Blob([text], { type: "application/json" }), `${fileStem()}.json`);
 });
@@ -601,7 +625,7 @@ window.addEventListener("keydown", (e) => {
     removePlanet();
     return;
   }
-  if (e.code !== "Space" || e.repeat || e.target.closest?.(USES_SPACE)) return;
+  if (host || e.code !== "Space" || e.repeat || e.target.closest?.(USES_SPACE)) return;
   e.preventDefault();
   if (e.target.matches?.("input[type=number]")) e.target.blur(); // takes in what was typed
   if (player.wanted()) pause();
@@ -619,3 +643,18 @@ buildSliders("data-planet-sliders", PLANET_SLIDERS, selectedPlanet);
 refreshInspector();
 refreshTransport();
 scheduleRepaint();
+
+host?.connect({
+  opened: openProject,
+  automated(values) {
+    Object.assign(state.patch, values);
+    for (const step of state.past) Object.assign(step.automated, values);
+    refreshInspector();
+    scheduleRepaint();
+  },
+  moved() {
+    refreshTransport();
+    requestDraw();
+  },
+  say: setStatus,
+});
