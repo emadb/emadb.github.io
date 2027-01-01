@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Offspring</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="wordmark">
+      <span class="wordmark-glyph" aria-hidden="true"></span>
+      <span class="wordmark-text">Offspring</span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <div id="family" class="family">
+      <section class="canvas-zone loop-zone" aria-label="Loop">
+        <canvas id="loop-canvas" aria-label="Waveform of the loop, and its hits as kicks, snares and hats"></canvas>
+        <div id="loop-name" class="zone-label mono"></div>
+        <div id="loop-empty" class="empty-state">
+          <p>No loop loaded.</p>
+          <p>Drop a drum loop anywhere on the page, cut to a whole number of beats. Up to 30 seconds.</p>
+        </div>
+      </section>
+      <h2 class="zone-title"><b>Ancestors</b> <span id="line-hint">the line you have bred so far will be here</span></h2>
+      <div id="line" class="line"></div>
+      <section aria-label="Children" style="display: contents">
+        <div id="children" class="children"></div>
+      </section>
+    </div>
+
+    <aside class="inspector" aria-label="Settings">
+      <h2 class="field-group">Loop</h2>
+      <label class="field-row">
+        <span class="field-name">Beats <span id="tempo" class="mono"></span></span>
+        <input id="beats" type="number" min="1" max="64" step="1">
+      </label>
+      <div data-sliders="sensitivity"></div>
+      <p id="loop-hint" class="hint"></p>
+
+      <h2 class="field-group">Children</h2>
+      <div data-sliders="loyalty"></div>
+      <div class="field-row">
+        <button id="btn-brood" class="btn" title="Same parent, same settings, other children" disabled>Other Children</button>
+        <input id="brood" type="number" min="1" max="9999" step="1" aria-label="Number of this set of children">
+      </div>
+      <p class="hint">Keep as they are:</p>
+      <div class="locks">
+        <label style="--kind: var(--kick)"><input id="lock-kick" type="checkbox"><span>Kicks</span></label>
+        <label style="--kind: var(--snare)"><input id="lock-snare" type="checkbox"><span>Snares</span></label>
+        <label style="--kind: var(--hat)"><input id="lock-hat" type="checkbox"><span>Hats</span></label>
+      </div>
+
+      <h2 class="field-group">Mutations</h2>
+      <div data-sliders="move ghost roll gap reverse pitch"></div>
+
+      <h2 class="field-group">Whole line</h2>
+      <label class="field-row">
+        <span class="field-name">Each plays</span>
+        <select id="repeats"></select>
+      </label>
+      <div class="field-row">
+        <button id="btn-play-line" class="btn" disabled>Play Line</button>
+        <button id="btn-export-line" class="btn" disabled>Export Line</button>
+      </div>
+      <p id="line-length" class="hint"></p>
+    </aside>
+  </main>
+
+  <footer class="transport">
+    <button id="btn-open" class="btn">Open Loop</button>
+    <span class="transport-divider"></span>
+    <button id="btn-play" class="btn btn-primary" title="Space" disabled>Play</button>
+    <button id="btn-breed" class="btn" title="Enter" disabled>Breed This One</button>
+    <div id="time-readout" class="time-readout mono">0.00 s</div>
+    <span id="status" class="status" role="status" aria-live="polite"></span>
+    <button id="btn-export" class="btn" disabled>Export WAV</button>
+    <input id="file-loop" type="file" accept="audio/*,.wav" hidden>
+  </footer>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

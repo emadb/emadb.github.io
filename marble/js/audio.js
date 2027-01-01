@@ -82,9 +82,10 @@ export function createPlayer() {
   function swap(channels, sampleRate) {
     if (!voice) return;
     // Not before the last swap is over. Only the latest texture waits for it.
+    clearTimeout(waiting?.timer);
+    waiting = null;
     const left = voice.startedAt + voice.fadeIn - ctx.currentTime - LEAD_SECONDS;
     if (left > 0) {
-      clearTimeout(waiting?.timer);
       waiting = { timer: setTimeout(() => {
         waiting = null;
         swap(channels, sampleRate);
