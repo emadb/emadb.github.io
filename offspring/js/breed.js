@@ -21,7 +21,7 @@ const INTERVALS = [-12, -7, -5, -3, 3, 5, 7];
 const OCTAVE = 12;
 const ATTEMPTS = 24;
 const QUIET = 0.5; // ghosts are below this gain
-const SHUFFLE = [-0.45, -0.2]; // how late the last sixteenth is when it is really a triplet
+const SWUNG_EIGHTH = [2.3, 2.87]; // where it can fall in a beat, in steps
 
 const mod = (n, size) => ((n % size) + size) % size;
 const stepOf = (event) => Math.floor(event.at + 1e-6);
@@ -34,34 +34,54 @@ const plain = (at, hit, late) => ({ at, late, hit, gain: 1, semis: 0, reverse: f
 
 // The loop as it is: every hit in its own place.
 export function originalPattern(hits, size, steps) {
-  return inOrder(hits.map(({ frame }, hit) => {
-    const exact = (frame / size) * steps;
-    // Halfway between two sixteenths is a place of its own, not bad timing.
-    const between = Math.abs(exact - Math.floor(exact) - 0.5) < 0.1;
-    const at = between ? Math.floor(exact) + 0.5 : Math.round(exact);
-    return plain(at % steps, hit, exact - at);
+  const exact = hits.map(({ frame }) => (frame / size) * steps);
+  const inBeat = (x) => x % STEPS_PER_BEAT;
+  const close = (x) => exact.some((y) => y !== x && Math.abs(mod(x - y + steps / 2, steps) - steps / 2) < 0.85);
+  // Swung eighths come long after the half of the beat, up to a triplet and a bit. They
+  // are still the eighths, as long as nothing else is.
+  const swung = exact.filter((x) => inBeat(x) > SWUNG_EIGHTH[0] && inBeat(x) < SWUNG_EIGHTH[1] && !close(x));
+  const swings = !exact.some((x) => Math.abs(inBeat(x) - 2) <= 0.25)
+    && new Set(swung.map((x) => Math.floor(x / STEPS_PER_BEAT))).size >= Math.min(2, steps / STEPS_PER_BEAT);
+  return inOrder(exact.map((x, hit) => {
+    let at = Math.round(x);
+    if (swings && swung.includes(x)) at = Math.floor(x / STEPS_PER_BEAT) * STEPS_PER_BEAT + 2;
+    // Halfway between two sixteenths is a place of its own, in a fast run.
+    else if (Math.abs(x - Math.floor(x) - 0.5) < 0.1 && close(x)) at = Math.floor(x) + 0.5;
+    return plain(at % steps, hit, x - at);
   }));
 }
 
 // How late a hit is on each step, where the loop has one; elsewhere, how late
-// they are on the same part of other beats. In a shuffle, which has three
-// places in a beat and not four, one of the steps is not open to new hits.
-function grooveOf(original) {
+// they are on the same part of other beats, if those agree: a single fill in
+// triplets is not the swing of the loop.
+function grooveOf(original, steps) {
   const own = new Map();
-  const shared = Array.from({ length: STEPS_PER_BEAT }, () => []);
+  const parts = Array.from({ length: STEPS_PER_BEAT }, () => []);
   for (const { at, late } of original) {
     if (!Number.isInteger(at)) continue;
     if (!own.has(at) || Math.abs(late) < Math.abs(own.get(at))) own.set(at, late);
-    shared[at % STEPS_PER_BEAT].push(late);
+    parts[at % STEPS_PER_BEAT].push({ beat: Math.floor(at / STEPS_PER_BEAT), late });
   }
-  const typical = shared.map((list) => (list.length ? median(list) : null));
-  const shuffled = typical[2] === null && shared[3].length > 1 && typical[3] > SHUFFLE[0] && typical[3] < SHUFFLE[1];
-  // The second and the last sixteenth of a beat swing together.
-  typical[1] ??= shuffled ? -typical[3] : typical[3];
-  typical[3] ??= typical[1];
+  const agreed = (list) => {
+    if (!list.length) return null;
+    const middle = median(list.map(({ late }) => late));
+    const near = list.filter(({ late }) => Math.abs(late - middle) < 0.15);
+    const beats = new Set(near.map(({ beat }) => beat)).size;
+    const enough = Math.abs(middle) <= 0.25 || beats >= Math.min(2, steps / STEPS_PER_BEAT);
+    return enough && near.length > 0.6 * list.length ? middle : null;
+  };
+  const typical = parts.map(agreed);
+  // The second and the last sixteenth of a beat swing together, and fall
+  // halfway to the swung eighth if the loop has neither.
+  const odd = typical[3] ?? typical[1] ?? (typical[2] ?? 0) / 2;
+  typical[1] ??= odd;
+  typical[3] ??= odd;
+  const usual = (step) => typical[step % STEPS_PER_BEAT] ?? 0;
   return {
-    late: (step) => own.get(step) ?? typical[step % STEPS_PER_BEAT] ?? 0,
-    open: (step) => !shuffled || step % STEPS_PER_BEAT !== 2,
+    usual,
+    late: (step) => own.get(step) ?? usual(step),
+    // In triplets there are three places in a beat, not four.
+    open: (step) => !(typical[2] > 0.55) || step % STEPS_PER_BEAT !== 3 || own.has(step),
   };
 }
 
@@ -96,7 +116,7 @@ function distance(a, b, hits, steps) {
 // Eight children, from the one closest to its parent to the wildest.
 export function breed(parent, { hits, size, steps, stepSeconds, settings }) {
   const original = originalPattern(hits, size, steps);
-  const context = { hits, steps, stepSeconds, settings, original, groove: grooveOf(original) };
+  const context = { hits, steps, stepSeconds, settings, original, groove: grooveOf(original, steps) };
   const known = new Set([signature(parent, hits)]);
   const children = Array.from({ length: CHILDREN }, (_, i) => {
     const wildness = 0.5 + i / (CHILDREN - 1);
@@ -229,10 +249,13 @@ function mutate(parent, count, { hits, steps, stepSeconds, settings, original, g
         const source = wrap(from + i);
         const target = wrap(to + i);
         const here = events.filter((o) => stepOf(o) === target);
+        // What is off the swing on purpose, as in a fill, stays off by as much.
+        const lateOf = (o) => (Math.abs(o.late - groove.usual(source)) < 0.15 ? groove.late(target)
+          : o.late + groove.usual(target) - groove.usual(source));
         const coming = run.filter((o) => stepOf(o) === source && !locked(o)).map((o) => ({
           ...copyOf(o), fresh: true,
           at: target + o.at - source,
-          late: groove.late(target) + o.late - (o.roll === null && Number.isInteger(o.at) ? o.late : groove.late(source)),
+          late: lateOf(o),
           roll: o.roll === null ? null : target + o.roll - source,
         }));
         const alike = here.length === coming.length && here.every((o, k) => Math.abs(o.at - coming[k].at) < 1e-6 && same(o, coming[k]));

@@ -5,7 +5,7 @@ const percent = (v) => `${Math.round(v * 100)}%`;
 const share = (label, value, title) => ({ label, min: 0, max: 1, step: 0.01, value, format: percent, title });
 
 export const SLIDERS = {
-  sensitivity: share("Sensitivity", 0.5, "How faint a hit may be and still be cut out"),
+  sensitivity: share("Sensitivity", 0.5, "How little a hit may stand out from what sounds before it and still be cut"),
   loyalty: share("Loyalty", 0.7, "How much the children take after their parent"),
 };
 

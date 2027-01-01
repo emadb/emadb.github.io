@@ -73,7 +73,7 @@ export function paintLoop(canvas, { loop, hits, beats, dpr }) {
 
 // What the child does differently is bright, what it inherited is dim, and an
 // outline is left of a hit that went away.
-// Backwards hits are wedges that grow, silence is an outline, and pitch moves
+// Backwards hits are wedges that grow, silence is a grey frame, and pitch moves
 // a hit up or down in its row.
 export function paintPattern(canvas, { events, parent, hits, steps, beats, dpr }) {
   const g = canvas.getContext("2d");
@@ -87,20 +87,20 @@ export function paintPattern(canvas, { events, parent, hits, steps, beats, dpr }
   g.save();
   g.translate(left, 0);
   paintGrid(g, { beats, width: across, top, height: bottom - top, dpr });
-  const step = (e) => Math.floor(e.at + 1e-6);
-  const taken = new Set(events.map(step));
+  const timeOf = (e) => (e.at + e.late + steps) % steps;
+  const taken = new Set(events.filter((e) => e.hit >= 0).map((e) => e.at));
   g.lineWidth = dpr;
   for (const e of parent ?? []) {
-    if (e.hit < 0 || taken.has(step(e)) || !Number.isInteger(e.at)) continue;
+    if (e.hit < 0 || taken.has(e.at) || e.roll !== null) continue;
     const { kind } = hits[e.hit];
     g.strokeStyle = COLORS[kind];
     g.globalAlpha = 0.6;
-    g.strokeRect((e.at / steps) * across + dpr / 2, top + (ROWS.indexOf(kind) + 0.3) * row, Math.max(1, across / steps - 2 * dpr), row * 0.7 - 1.5 * dpr);
+    g.strokeRect((timeOf(e) / steps) * across + dpr / 2, top + (ROWS.indexOf(kind) + 0.3) * row, Math.max(1, across / steps - 2 * dpr), row * 0.7 - 1.5 * dpr);
   }
   events.forEach((e, i) => {
-    const from = ((e.at % steps) / steps) * across;
-    const next = i + 1 < events.length ? events[i + 1].at : events[0].at + steps;
-    const w = Math.max(1.5 * dpr, (Math.min(1, next - e.at) / steps) * across - dpr);
+    const from = (timeOf(e) / steps) * across;
+    const next = events.length > 1 ? (timeOf(events[(i + 1) % events.length]) - timeOf(e) + steps) % steps : steps;
+    const w = Math.max(1.5 * dpr, Math.min((Math.min(1, next) / steps) * across - dpr, across - from));
     g.globalAlpha = parent && !e.fresh ? 0.38 : 1;
     if (e.hit < 0) {
       g.strokeStyle = DIM;

@@ -18,9 +18,9 @@ Run it from the repository root, then open <http://127.0.0.1:8741/offspring/>. N
 
 **Open a loop** with the button, or drop one anywhere on the page: up to 30 seconds, cut to a whole number of beats. Offspring guesses the number of beats from its length; correct that if the tempo shown is wrong, because everything happens on that grid.
 
-**Check the hits.** Under the waveform, each one is marked as a hat, a snare or a kick. When nothing plays, click a hit to hear it. Lower *Sensitivity* if the loop is cut too finely, raise it if quiet hits are missed, and if a hit was taken for the wrong drum, click the right row under it. Once a child has been bred, all this is settled; to change it, choose the loop among the ancestors and breed it again.
+**Check the hits.** Under the waveform, each one is marked as a hat, a snare or a kick. When nothing plays, click a hit to hear it. Lower *Sensitivity* if the loop is cut too finely, raise it if hits are missed: quiet ones, or ones over a sound that is still ringing, and if a hit was taken for the wrong drum, click the right row under it. Once a child has been bred, all this is settled; to change it, choose the loop among the ancestors and breed it again.
 
-**Listen to the children** by clicking them, or with the keys 1 to 8. While one plays, another takes over on the spot, without losing the beat; 0 goes back to the parent. They are ordered by how much of the parent they change. In the pictures, what is new is bright, what was inherited is dim, and a colored outline is left where a hit went away.
+**Listen to the children** by clicking them, or with the keys 1 to 8. While one plays, another takes over on the spot, without losing the beat; 0 goes back to the parent. They are ordered by how much of the parent they change. In the pictures, what is new is bright, what was inherited is dim, and a colored outline is left where a hit went away. A grey frame is silence.
 
 **Breed** the one you chose with the button, a double click or Enter. It joins the ancestors and has eight children. Choose an ancestor and breed it to start again from there: the generations after it are dropped.
 

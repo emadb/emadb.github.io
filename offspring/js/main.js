@@ -465,7 +465,7 @@ window.addEventListener("pointerdown", () => { lastInput = "pointer"; });
 window.addEventListener("click", () => {
   if (lastInput === "pointer" && document.activeElement?.matches("button, input[type=checkbox]")) document.activeElement.blur();
 });
-window.addEventListener("change", (e) => { if (lastInput === "pointer" && e.target.matches("select")) e.target.blur(); });
+window.addEventListener("change", (e) => { if (lastInput === "pointer" && e.target.matches("select, input[type=number]")) e.target.blur(); });
 window.addEventListener("keydown", (e) => {
   lastInput = "key";
   if (e.repeat && e.code === "Space" && !e.target.closest?.(USES_KEYS)) e.preventDefault(); // or the page scrolls
@@ -481,6 +481,10 @@ window.addEventListener("keydown", (e) => {
   // A list opened with the pointer and closed unchanged still has focus.
   const leftBehind = focusedBy === "pointer" && e.target.matches?.("select");
   if (!leftBehind && e.target.closest?.(USES_KEYS)) return;
+  if (e.key === "Enter" && e.target.matches?.("input[type=number]")) {
+    e.target.blur(); // takes in what was typed; the next key is for the page
+    return;
+  }
   if (typing && !leftBehind && e.key === "Enter") return;
   e.preventDefault();
   if (typing || leftBehind) e.target.blur(); // takes in what was typed

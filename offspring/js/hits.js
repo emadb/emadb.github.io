@@ -18,10 +18,13 @@ const FLOOR_DB = -52; // below the loudest of all
 const MIN_GAP_SECONDS = 0.07;
 const MAX_RISE_SECONDS = 0.03;
 const ONSET_LEVEL = 0.2; // of the peak an attack leads to
-const LEAD_SECONDS = 0.0007; // kept before the onset
+const LEAD_SECONDS = [0.002, 0.001, 0.0007]; // kept before the onset; filters answer late to lows
 const BODY_SECONDS = 0.06; // how much of a sound decides its kind
 const BEFORE_SECONDS = 0.025; // and what it is compared with
-const CLEARLY_LOUDER = 1.6; // in energy
+const OWN_RISE_DB = 4.5; // for a band to have a part in the hit
+const CLEARLY_LOUDER = 1.6; // in energy, which also does
+const LOUD_DB = 10; // near the top of its band a sound need not rise as much...
+const LOUD_BONUS_DB = 4; // ...by this
 
 const mod = (n, size) => ((n % size) + size) % size;
 
@@ -105,7 +108,8 @@ export function analyze(channels, sampleRate) {
         sum += before;
         most = Math.max(most, before);
       }
-      return v - most < JUMP_DB ? 0 : v - sum / back;
+      if (v - most < JUMP_DB) return 0;
+      return v - sum / back + LOUD_BONUS_DB * Math.max(0, 1 - (loudest[b] - v) / LOUD_DB);
     });
   });
   return { size, sampleRate, hop, count, squares, energy, rises };
@@ -132,25 +136,27 @@ export function findAttacks(analysis, sensitivity) {
   const most = (i) => Math.max(...rises.map((rise) => rise[mod(i, count)]));
   const rise = Float32Array.from({ length: count }, (_, i) => most(i));
   const reach = Math.round(MAX_RISE_SECONDS / HOP_SECONDS);
-  const lead = Math.round(LEAD_SECONDS * sampleRate);
   const found = [];
   for (let i = 0; i < count; i++) {
     if (rise[i] < needed || rise[i] < rise[mod(i - 1, count)] || rise[mod(i + 1, count)] > rise[i]) continue;
     let first = i;
     while (i - first < reach && rise[mod(first - 1, count)] >= needed / 2) first--;
-    // The higher the band, the more exactly it tells the time.
     const shows = (b) => {
       for (let k = first; k <= i; k++) if (rises[b][mod(k, count)] >= Math.min(needed, 0.7 * rise[i])) return true;
       return false;
     };
-    const b = [2, 1, 0].find(shows);
-    const onset = mod(onsetIn(b, analysis, first * hop, i * hop + Math.round(FRAME_SECONDS[b] * sampleRate)), size);
+    // Drums played together are never quite together: the first one counts.
+    const starts = [0, 1, 2].filter(shows).map((b) => {
+      const onset = onsetIn(b, analysis, first * hop, i * hop + Math.round(FRAME_SECONDS[b] * sampleRate));
+      return { onset, lead: Math.round(LEAD_SECONDS[b] * sampleRate) };
+    });
+    const { onset, lead } = starts.reduce((a, b) => (b.onset - b.lead < a.onset - a.lead ? b : a));
     // A hit right at the start belongs there, not a moment before the end.
-    found.push({ frame: Math.max(0, onset - lead), rise: rise[i] });
+    found.push(Math.max(0, mod(onset, size) - lead));
   }
-  found.sort((a, b) => a.frame - b.frame);
+  found.sort((a, b) => a - b);
   const attacks = [];
-  for (const { frame } of found) {
+  for (const frame of found) {
     if (!attacks.length || frame - attacks.at(-1) >= MIN_GAP_SECONDS * sampleRate) attacks.push(frame);
   }
   // The same rule across the seam.
@@ -163,13 +169,16 @@ export function findAttacks(analysis, sensitivity) {
 
 // A kick adds low frequencies, a hat hardly anything but high ones, a snare
 // the middle. What was sounding already does not count.
-function kindOf({ sampleRate, energy }, frame, length) {
+function kindOf({ sampleRate, energy, rises, hop, count }, frame, length) {
   const body = Math.min(length, Math.round(BODY_SECONDS * sampleRate));
   const earlier = Math.round(BEFORE_SECONDS * sampleRate);
   const [l, m, h] = [0, 1, 2].map((b) => {
     const before = energy(b, frame - earlier, earlier);
     const now = energy(b, frame, body);
-    return now > CLEARLY_LOUDER * before ? now - before : 0;
+    // A bass that swells is not part of the hat on top of it.
+    let own = 0;
+    for (let k = -Math.ceil(FRAME_SECONDS[b] / HOP_SECONDS); k <= 4; k++) own = Math.max(own, rises[b][mod(Math.round(frame / hop) + k, count)]);
+    return own >= OWN_RISE_DB || (own > 0 && now > CLEARLY_LOUDER * before) ? Math.max(0, now - before) : 0;
   });
   const total = l + m + h;
   if (total === 0) return "snare";
@@ -186,33 +195,45 @@ export function cutHits(analysis, frames) {
 /* ---------- hits that are the same sound ---------- */
 
 const COMPARED_SECONDS = 0.03;
+const PEAK_SECONDS = 0.012;
 const SAME = 0.97; // correlation
-const LAG = 6; // samples the cuts may be apart
+const ROUGHLY_SAME = 0.9; // in a first glance
 
 // Machines repeat themselves exactly. Hits that sound the same get the same
 // number, so that swapping them does not pass for something new.
 export function numberSounds(hits, channels, sampleRate) {
   const size = channels[0].length;
   const count = Math.round(COMPARED_SECONDS * sampleRate);
+  const glance = count >> 4;
   const firsts = []; // of each sound
-  const energyOf = (hit) => {
+  // Cuts may be a little apart, so hits are lined up by their loudest sample.
+  const prepare = ({ frame, kind }) => {
+    let peak = 0;
+    let anchor = 0;
+    for (let i = 0; i < Math.round(PEAK_SECONDS * sampleRate); i++) {
+      const v = channels.reduce((sum, c) => sum + Math.abs(c[mod(frame + i, size)]), 0);
+      if (v > peak) [peak, anchor] = [v, i];
+    }
+    const from = frame + anchor - (glance >> 1);
+    const parts = channels.map((c) => Float32Array.from({ length: count }, (_, i) => c[mod(from + i, size)]));
+    return { kind, parts, short: energyIn(parts, glance), long: energyIn(parts, count) };
+  };
+  const energyIn = (parts, length) => parts.reduce((sum, part) => {
+    for (let i = 0; i < length; i++) sum += part[i] ** 2;
+    return sum;
+  }, 1e-9);
+  const correlation = (a, b, lag, length) => {
     let sum = 0;
-    for (const c of channels) for (let i = 0; i < count; i++) sum += c[mod(hit.frame + i, size)] ** 2;
+    a.parts.forEach((part, c) => { for (let i = 1; i < length - 1; i++) sum += part[i + lag] * b.parts[c][i]; });
     return sum;
   };
-  const alike = (a, b) => {
-    for (let lag = -LAG; lag <= LAG; lag++) {
-      let sum = 0;
-      for (const c of channels) for (let i = 0; i < count; i++) sum += c[mod(a.frame + i + lag, size)] * c[mod(b.frame + i, size)];
-      if (sum > SAME * Math.sqrt(a.energy * b.energy)) return true;
-    }
-    return false;
-  };
+  const alike = (a, b) => a.kind === b.kind && Math.abs(Math.log2(a.long / b.long)) < 0.3
+    && [0, -1, 1].some((lag) => correlation(a, b, lag, glance) > ROUGHLY_SAME * Math.sqrt(a.short * b.short)
+      && correlation(a, b, lag, count) > SAME * Math.sqrt(a.long * b.long));
   for (const hit of hits) {
-    const me = { frame: hit.frame, kind: hit.kind, energy: energyOf(hit) };
-    let sound = firsts.findIndex((other) => other.kind === me.kind && Math.abs(Math.log2((other.energy + 1e-9) / (me.energy + 1e-9))) < 0.3 && alike(other, me));
-    if (sound < 0) sound = firsts.push(me) - 1;
-    hit.sound = sound;
+    const me = prepare(hit);
+    const sound = firsts.findIndex((other) => alike(other, me));
+    hit.sound = sound < 0 ? firsts.push(me) - 1 : sound;
   }
 }
 
