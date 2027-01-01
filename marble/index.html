@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Marble</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="wordmark">
+      <span class="wordmark-glyph" aria-hidden="true"></span>
+      <span class="wordmark-text">Marble</span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="canvas-zone" aria-label="Block">
+      <canvas id="block" aria-label="Spectrum of the block of noise, and of what is left of it"></canvas>
+      <p class="tip">Drag down to carve, right to brighten</p>
+    </section>
+
+    <aside class="inspector" aria-label="Settings">
+      <h2 class="field-group">Start from</h2>
+      <div id="figures" class="figures"></div>
+
+      <h2 class="field-group">Notes</h2>
+      <label class="field-row"><span class="field-name">Root</span><select id="root"></select></label>
+      <label class="field-row"><span class="field-name">Chord</span><select id="chord"></select></label>
+      <div data-sliders="stretch"></div>
+
+      <h2 class="field-group">Carving</h2>
+      <div data-sliders="carve grain dust stillness"></div>
+
+      <h2 class="field-group">Tone</h2>
+      <div data-sliders="color voice vowel heat width"></div>
+
+      <h2 class="field-group">Block</h2>
+      <label class="field-row"><span class="field-name">Length</span><select id="length"></select></label>
+      <div class="field-row">
+        <button id="btn-block" class="btn" title="Same settings, different noise">Another Block</button>
+        <input id="block-number" type="number" min="1" max="9999" step="1" aria-label="Block number">
+      </div>
+    </aside>
+  </main>
+
+  <footer class="transport">
+    <button id="btn-play" class="btn btn-primary" title="Space">Play</button>
+    <div id="time-readout" class="time-readout mono"></div>
+    <span id="status" class="status" role="status" aria-live="polite"></span>
+    <button id="btn-export" class="btn">Export WAV</button>
+  </footer>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
